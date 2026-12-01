@@ -5,8 +5,17 @@ declare(strict_types=1);
 namespace Digitalygo\Envai\Client\Internal;
 
 use Digitalygo\Envai\Contracts\ResponseBodySink;
+use Digitalygo\Envai\Exceptions\AccessDeniedException;
+use Digitalygo\Envai\Exceptions\ApiException;
+use Digitalygo\Envai\Exceptions\AuthenticationException;
+use Digitalygo\Envai\Exceptions\ConflictException;
 use Digitalygo\Envai\Exceptions\EnvaiException;
+use Digitalygo\Envai\Exceptions\NotFoundException;
+use Digitalygo\Envai\Exceptions\PaymentRequiredException;
 use Digitalygo\Envai\Exceptions\ProtocolViolationException;
+use Digitalygo\Envai\Exceptions\RateLimitException;
+use Digitalygo\Envai\Exceptions\ServerException;
+use Digitalygo\Envai\Exceptions\ValidationException;
 use Digitalygo\Envai\Http\AuthenticationMode;
 use Digitalygo\Envai\Http\Client\EnvelopeMode;
 use Digitalygo\Envai\Http\Client\ErrorMapper;
@@ -18,6 +27,7 @@ use Digitalygo\Envai\Http\HttpRequest;
 use Digitalygo\Envai\Http\HttpResponse;
 use Digitalygo\Envai\Http\MultipartBody;
 use Digitalygo\Envai\Http\RetrySafety;
+use Digitalygo\Envai\Models\Common\ApiError;
 use Digitalygo\Envai\Models\Common\ArrayHydratable;
 
 /**
@@ -103,8 +113,9 @@ final readonly class TypedRequester
         AuthenticationMode $auth = AuthenticationMode::Bearer,
         RetrySafety $retry = RetrySafety::Safe,
         ?string $idempotencyKey = null,
+        ?int $expectedStatus = null,
     ): object {
-        $response = $this->execute($this->build($method, $this->uris->api($path, $query), $body, $auth, $retry, idempotencyKey: $idempotencyKey));
+        $response = $this->execute($this->build($method, $this->uris->api($path, $query), $body, $auth, $retry, idempotencyKey: $idempotencyKey), $expectedStatus);
 
         return match ($mode) {
             EnvelopeMode::Envelope => $this->codec->decodeEnvelopeInto((string) $response->body, $class),
@@ -167,7 +178,21 @@ final readonly class TypedRequester
      * not a single-resource envelope, for example the Laravel paginator
      * wire shape of the completions listing.
      *
+     * Status-first: an expected status is validated inside execute()
+     * before any body is parsed. The narrow opt-in `$objectFields`
+     * allowlist preserves the wire `object vs array` distinction for the
+     * named top-level fields only: the body is decoded once as a
+     * `stdClass` tree, a present listed field must be a JSON object
+     * (`{}`), not a JSON array (`[]`), and only then is the tree
+     * converted to the associative shape (single decode, shape check
+     * before associative conversion, no double decode). Wire `{}`
+     * still decodes to `[]` at the DTO level; wire `[]` is a protocol
+     * violation. Callers that do not opt in keep the legacy associative
+     * decode, so unrelated payload consumers are unchanged and no other
+     * field gains a parser-wide shape check.
+     *
      * @param  array<string, mixed>  $query
+     * @param  list<string>  $objectFields
      * @return array<string, mixed>
      */
     public function payload(
@@ -177,14 +202,43 @@ final readonly class TypedRequester
         mixed $body,
         AuthenticationMode $auth = AuthenticationMode::Bearer,
         RetrySafety $retry = RetrySafety::Safe,
+        ?int $expectedStatus = null,
+        array $objectFields = [],
     ): array {
-        $response = $this->execute($this->build($method, $this->uris->api($path, $query), $body, $auth, $retry));
+        $response = $this->execute($this->build($method, $this->uris->api($path, $query), $body, $auth, $retry), $expectedStatus);
+
+        if ($objectFields === []) {
+            try {
+                $decoded = json_decode((string) $response->body, true, 512, JSON_THROW_ON_ERROR);
+            } catch (\JsonException $e) {
+                throw new ProtocolViolationException('Malformed JSON in the response body.', previous: $e);
+            }
+
+            if (! is_array($decoded)) {
+                throw new ProtocolViolationException('Expected a JSON object response body.');
+            }
+
+            return self::stringKeyed($decoded);
+        }
 
         try {
-            $decoded = json_decode((string) $response->body, true, 512, JSON_THROW_ON_ERROR);
+            $tree = json_decode((string) $response->body, false, 512, JSON_THROW_ON_ERROR);
         } catch (\JsonException $e) {
             throw new ProtocolViolationException('Malformed JSON in the response body.', previous: $e);
         }
+
+        if (! $tree instanceof \stdClass) {
+            throw new ProtocolViolationException('Expected a JSON object response body.');
+        }
+
+        $fields = get_object_vars($tree);
+        foreach ($objectFields as $key) {
+            if (array_key_exists($key, $fields) && ! $fields[$key] instanceof \stdClass) {
+                throw new ProtocolViolationException(sprintf('Payload field "%s" must be a JSON object.', $key));
+            }
+        }
+
+        $decoded = self::assoc($tree);
 
         if (! is_array($decoded)) {
             throw new ProtocolViolationException('Expected a JSON object response body.');
@@ -290,15 +344,67 @@ final readonly class TypedRequester
         return ['idempotency-key' => $key];
     }
 
-    private function execute(HttpRequest $request): HttpResponse
+    private function execute(HttpRequest $request, ?int $expectedStatus = null): HttpResponse
     {
         $response = $this->executor->send($request);
+
+        if ($expectedStatus !== null) {
+            // Exact-status calls (opt-in protected sends, dictionary
+            // recovery) are status-first: any non-matching status is
+            // mapped from the status alone, before the legacy
+            // ErrorMapper can embed the untrusted body or headers in
+            // the exception. A non-matching body (for example a 3xx
+            // redirect body or another 2xx acceptance) is never parsed
+            // as the payload; only the safe status is carried forward.
+            if ($response->status !== $expectedStatus) {
+                throw self::exactStatusException($response->status);
+            }
+
+            return $response;
+        }
 
         if ($response->status >= 400) {
             throw ErrorMapper::fromStatusAndBody($response->status, $response->body, $response->headers);
         }
 
         return $response;
+    }
+
+    /**
+     * Builds a sanitized exception from the HTTP status alone for an
+     * exact-status call. The typed subclass mirrors the status-only
+     * ErrorMapper mapping (and the dictionary sanitizer taxonomy, so
+     * 404 stays NotFound, 410 stays a plain ApiException and 429
+     * stays RateLimit) without the envelope type, body, headers,
+     * details or a previous exception. Non-error mismatches (an
+     * unexpected 2xx/3xx) keep the plain sanitized ApiException.
+     */
+    private static function exactStatusException(int $status): ApiException
+    {
+        $message = sprintf('Envai API responded with HTTP %d.', $status);
+        $type = match (true) {
+            $status === 401 => 'unauthenticated',
+            $status === 403 => 'access_denied',
+            $status === 404 => 'not_found',
+            $status === 409 => 'conflict',
+            $status === 422 => 'validation_error',
+            $status === 429 => 'too_many_requests',
+            $status >= 500 => 'server_error',
+            default => 'invalid_request',
+        };
+        $apiError = new ApiError($type, null, $message, null, null);
+
+        return match (true) {
+            $status === 402 => new PaymentRequiredException($message, $status, $apiError),
+            $status === 401 => new AuthenticationException($message, $status, $apiError),
+            $status === 403 => new AccessDeniedException($message, $status, $apiError),
+            $status === 404 => new NotFoundException($message, $status, $apiError),
+            $status === 409 => new ConflictException($message, $status, $apiError),
+            $status === 422 => new ValidationException($message, $status, $apiError),
+            $status === 429 => new RateLimitException($message, $status, $apiError),
+            $status >= 500 => new ServerException($message, $status, $apiError),
+            default => new ApiException($message, $status, $apiError),
+        };
     }
 
     /**
@@ -319,5 +425,36 @@ final readonly class TypedRequester
         }
 
         return $result;
+    }
+
+    /**
+     * Converts the decoded JSON object tree to the associative shape
+     * json_decode(..., true) produces, so the allowlisted payload
+     * path keeps the same return shape as the legacy associative
+     * decode without decoding the body twice.
+     */
+    private static function assoc(mixed $value): mixed
+    {
+        if ($value instanceof \stdClass) {
+            $result = [];
+
+            foreach (get_object_vars($value) as $key => $item) {
+                $result[$key] = self::assoc($item);
+            }
+
+            return $result;
+        }
+
+        if (is_array($value)) {
+            $items = [];
+
+            foreach ($value as $item) {
+                $items[] = self::assoc($item);
+            }
+
+            return $items;
+        }
+
+        return $value;
     }
 }

@@ -30,6 +30,7 @@ use Digitalygo\Envai\Streaming\Events\AgentToolDeltaEvent;
 use Digitalygo\Envai\Streaming\Events\AgentToolRequestEvent;
 use Digitalygo\Envai\Streaming\Events\AgentToolResultEvent;
 use Digitalygo\Envai\Streaming\Events\AgentToolStartEvent;
+use Digitalygo\Envai\Streaming\Events\AnonymizationStatus;
 use Digitalygo\Envai\Streaming\Events\ApprovalExpireEvent;
 use Digitalygo\Envai\Streaming\Events\ApprovalRequestEvent;
 use Digitalygo\Envai\Streaming\Events\ApprovalResponseEvent;
@@ -45,8 +46,11 @@ use Digitalygo\Envai\Streaming\Events\TaskEvent;
 use Digitalygo\Envai\Streaming\Events\TaskFailedEvent;
 use Digitalygo\Envai\Streaming\Events\TaskStartedEvent;
 use Digitalygo\Envai\Streaming\Events\ToolKind;
+use Digitalygo\Envai\Streaming\Events\TurnAnonymizationFinishedEvent;
+use Digitalygo\Envai\Streaming\Events\TurnAnonymizationStartedEvent;
 use Digitalygo\Envai\Streaming\Events\TurnCancelledEvent;
 use Digitalygo\Envai\Streaming\Events\TurnCompletedEvent;
+use Digitalygo\Envai\Streaming\Events\TurnDictionaryDeltaEvent;
 use Digitalygo\Envai\Streaming\Events\TurnFailedEvent;
 use Digitalygo\Envai\Streaming\Events\TurnStartedEvent;
 use Digitalygo\Envai\Streaming\Events\TurnSteeredEvent;
@@ -101,6 +105,16 @@ final class AtpEventDecoder
         /** @var array<string, mixed> $data */
         $data = $decoded['data'];
 
+        // The three typed PII events are ATP v3 only. An otherwise-valid
+        // ATP v2 envelope carrying one of them must not dispatch to its
+        // typed decoder: the legacy v2 schema treats unknown types as
+        // plain envelopes, so the legacy gate below would pass them.
+        // Reject before dispatch; ProtocolViolationEvent redacts the
+        // potential PII payload to its fixed diagnostic.
+        if ($envelope->v !== 3 && in_array($envelope->type, ['turn.anonymization.started', 'turn.anonymization.finished', 'turn.dictionary.delta'], true)) {
+            return new ProtocolViolationEvent($envelope, [sprintf('%s requires ATP version 3.', $envelope->type)], $data);
+        }
+
         if ($envelope->v === 2 && ! $this->validLegacyEnvelope($tree)) {
             return new ProtocolViolationEvent($envelope, ['Event does not conform to the immutable ATP v2 schema.'], $data);
         }
@@ -129,10 +143,13 @@ final class AtpEventDecoder
             'task.started', 'task.completed', 'task.failed', 'task.cancelled' => $this->decodeTaskLifecycle($envelope, $data),
             'chat.delivery.queued', 'chat.delivery.delivered' => $this->decodeDelivery($envelope, $data),
             'turn.started' => $this->decodeTurnStarted($envelope, $data),
-            'turn.completed' => $this->decodeTurnCompleted($envelope, $data),
-            'turn.cancelled' => $this->decodeTurnCancelled($envelope, $data),
-            'turn.failed' => $this->decodeTurnFailed($envelope, $data),
+            'turn.completed' => $this->decodeTurnCompleted($envelope, $data, $treeData),
+            'turn.cancelled' => $this->decodeTurnCancelled($envelope, $data, $treeData),
+            'turn.failed' => $this->decodeTurnFailed($envelope, $data, $treeData),
             'turn.steered' => $this->decodeTurnSteered($envelope, $data),
+            'turn.anonymization.started' => $this->decodeTurnAnonymizationStarted($envelope, $data),
+            'turn.anonymization.finished' => $this->decodeTurnAnonymizationFinished($envelope, $data),
+            'turn.dictionary.delta' => $this->decodeTurnDictionaryDelta($envelope, $data, $treeData),
             'agent.started' => $this->decodeAgentStarted($envelope, $data),
             'agent.plan' => $this->decodeAgentPlan($envelope, $data),
             'agent.text.delta' => $this->decodeAgentTextDelta($envelope, $data),
@@ -468,7 +485,7 @@ final class AtpEventDecoder
     /**
      * @param  array<string, mixed>  $data
      */
-    private function decodeTurnCompleted(EventEnvelope $envelope, array $data): AtpEvent
+    private function decodeTurnCompleted(EventEnvelope $envelope, array $data, \stdClass $treeData): AtpEvent
     {
         $violations = [];
         $turnId = Payload::string($data, 'turn_id', $violations, 'turn.completed');
@@ -479,6 +496,8 @@ final class AtpEventDecoder
         $billing = Payload::billing($data, $violations, 'turn.completed');
         $usageCost = Payload::usageCost($data, $violations, 'turn.completed');
         $finishReason = Payload::string($data, 'finish_reason', $violations, 'turn.completed');
+        $protected = $this->protectedMetadata($data, $treeData, $violations, 'turn.completed');
+        $this->assertTurnLinkage($envelope, $turnId, $violations, 'turn.completed');
 
         if ($violations !== []) {
             return new ProtocolViolationEvent($envelope, $violations, $data);
@@ -486,13 +505,13 @@ final class AtpEventDecoder
 
         assert($turnId !== null && $usage !== null && $chatUsage !== null && $finishReason !== null);
 
-        return new TurnCompletedEvent($envelope, $turnId, $usage, $cost, $chatUsage, $chatCost, $finishReason, Payload::extra($data, ['turn_id', 'usage', 'cost', 'chat_usage', 'chat_cost', 'finish_reason', 'billing', 'usage_cost']), $billing, $usageCost);
+        return new TurnCompletedEvent($envelope, $turnId, $usage, $cost, $chatUsage, $chatCost, $finishReason, Payload::extra($data, ['turn_id', 'usage', 'cost', 'chat_usage', 'chat_cost', 'finish_reason', 'billing', 'usage_cost', 'anonymize', 'dictionary_revision', 'dictionary_delta']), $billing, $usageCost, $protected['anonymize'], $protected['dictionaryRevision'], $protected['dictionaryDelta']);
     }
 
     /**
      * @param  array<string, mixed>  $data
      */
-    private function decodeTurnCancelled(EventEnvelope $envelope, array $data): AtpEvent
+    private function decodeTurnCancelled(EventEnvelope $envelope, array $data, \stdClass $treeData): AtpEvent
     {
         $violations = [];
         $turnId = Payload::string($data, 'turn_id', $violations, 'turn.cancelled');
@@ -503,6 +522,8 @@ final class AtpEventDecoder
         $chatCost = Payload::requiredNullableFloat($data, 'chat_cost', $violations, 'turn.cancelled');
         $billing = Payload::billing($data, $violations, 'turn.cancelled');
         $usageCost = Payload::usageCost($data, $violations, 'turn.cancelled');
+        $protected = $this->protectedMetadata($data, $treeData, $violations, 'turn.cancelled');
+        $this->assertTurnLinkage($envelope, $turnId, $violations, 'turn.cancelled');
 
         if ($violations !== []) {
             return new ProtocolViolationEvent($envelope, $violations, $data);
@@ -510,13 +531,13 @@ final class AtpEventDecoder
 
         assert($turnId !== null && $reason !== null && $usage !== null && $chatUsage !== null);
 
-        return new TurnCancelledEvent($envelope, $turnId, $reason, $usage, $cost, $chatUsage, $chatCost, Payload::extra($data, ['turn_id', 'reason', 'usage', 'cost', 'chat_usage', 'chat_cost', 'billing', 'usage_cost']), $billing, $usageCost);
+        return new TurnCancelledEvent($envelope, $turnId, $reason, $usage, $cost, $chatUsage, $chatCost, Payload::extra($data, ['turn_id', 'reason', 'usage', 'cost', 'chat_usage', 'chat_cost', 'billing', 'usage_cost', 'anonymize', 'dictionary_revision', 'dictionary_delta']), $billing, $usageCost, $protected['anonymize'], $protected['dictionaryRevision'], $protected['dictionaryDelta']);
     }
 
     /**
      * @param  array<string, mixed>  $data
      */
-    private function decodeTurnFailed(EventEnvelope $envelope, array $data): AtpEvent
+    private function decodeTurnFailed(EventEnvelope $envelope, array $data, \stdClass $treeData): AtpEvent
     {
         $violations = [];
         $turnId = Payload::string($data, 'turn_id', $violations, 'turn.failed');
@@ -528,6 +549,8 @@ final class AtpEventDecoder
         $chatCost = Payload::requiredNullableFloat($data, 'chat_cost', $violations, 'turn.failed');
         $billing = Payload::billing($data, $violations, 'turn.failed');
         $usageCost = Payload::usageCost($data, $violations, 'turn.failed');
+        $protected = $this->protectedMetadata($data, $treeData, $violations, 'turn.failed');
+        $this->assertTurnLinkage($envelope, $turnId, $violations, 'turn.failed');
 
         if ($violations !== []) {
             return new ProtocolViolationEvent($envelope, $violations, $data);
@@ -535,7 +558,7 @@ final class AtpEventDecoder
 
         assert($turnId !== null && $code !== null && $message !== null && $usage !== null && $chatUsage !== null);
 
-        return new TurnFailedEvent($envelope, $turnId, $code, $message, $usage, $cost, $chatUsage, $chatCost, Payload::extra($data, ['turn_id', 'code', 'message', 'usage', 'cost', 'chat_usage', 'chat_cost', 'billing', 'usage_cost']), $billing, $usageCost);
+        return new TurnFailedEvent($envelope, $turnId, $code, $message, $usage, $cost, $chatUsage, $chatCost, Payload::extra($data, ['turn_id', 'code', 'message', 'usage', 'cost', 'chat_usage', 'chat_cost', 'billing', 'usage_cost', 'anonymize', 'dictionary_revision', 'dictionary_delta']), $billing, $usageCost, $protected['anonymize'], $protected['dictionaryRevision'], $protected['dictionaryDelta']);
     }
 
     /**
@@ -555,6 +578,120 @@ final class AtpEventDecoder
         assert($turnId !== null && $text !== null);
 
         return new TurnSteeredEvent($envelope, $turnId, $text, $targetAgentId, Payload::extra($data, ['turn_id', 'text', 'target_agent_id']));
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function decodeTurnAnonymizationStarted(EventEnvelope $envelope, array $data): AtpEvent
+    {
+        $violations = [];
+        $turnId = Payload::string($data, 'turn_id', $violations, 'turn.anonymization.started');
+        $this->anonymizationBinding($envelope, $turnId, $violations, 'turn.anonymization.started');
+        if (Payload::extra($data, ['turn_id']) !== []) {
+            $violations[] = 'turn.anonymization.started: payload must contain only "turn_id".';
+        }
+
+        if ($violations !== []) {
+            return new ProtocolViolationEvent($envelope, $violations, $data);
+        }
+
+        assert($turnId !== null);
+
+        return new TurnAnonymizationStartedEvent($envelope, $turnId, Payload::extra($data, ['turn_id']));
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function decodeTurnAnonymizationFinished(EventEnvelope $envelope, array $data): AtpEvent
+    {
+        $violations = [];
+        $turnId = Payload::string($data, 'turn_id', $violations, 'turn.anonymization.finished');
+        $statusValue = Payload::string($data, 'status', $violations, 'turn.anonymization.finished');
+        $status = null;
+        if ($statusValue !== null) {
+            $status = AnonymizationStatus::tryFrom($statusValue);
+            if ($status === null) {
+                $violations[] = 'turn.anonymization.finished: payload field "status" has unknown value.';
+            }
+        }
+        $this->anonymizationBinding($envelope, $turnId, $violations, 'turn.anonymization.finished');
+        if (Payload::extra($data, ['turn_id', 'status']) !== []) {
+            $violations[] = 'turn.anonymization.finished: payload must contain only "turn_id" and "status".';
+        }
+
+        if ($violations !== []) {
+            return new ProtocolViolationEvent($envelope, $violations, $data);
+        }
+
+        assert($turnId !== null && $status !== null);
+
+        return new TurnAnonymizationFinishedEvent($envelope, $turnId, $status, Payload::extra($data, ['turn_id', 'status']));
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function decodeTurnDictionaryDelta(EventEnvelope $envelope, array $data, \stdClass $treeData): AtpEvent
+    {
+        $violations = [];
+        $turnId = Payload::string($data, 'turn_id', $violations, 'turn.dictionary.delta');
+        $delta = Payload::dictionary($treeData, 'dictionary_delta', $violations, 'turn.dictionary.delta');
+        $revision = Payload::int($data, 'dictionary_revision', $violations, 'turn.dictionary.delta');
+        if ($revision !== null && $revision < 0) {
+            $violations[] = 'turn.dictionary.delta: payload field "dictionary_revision" must be a nonnegative integer.';
+        }
+        $this->anonymizationBinding($envelope, $turnId, $violations, 'turn.dictionary.delta');
+        if (Payload::extra($data, ['turn_id', 'dictionary_delta', 'dictionary_revision']) !== []) {
+            $violations[] = 'turn.dictionary.delta: payload must contain only "turn_id", "dictionary_delta" and "dictionary_revision".';
+        }
+
+        if ($violations !== []) {
+            return new ProtocolViolationEvent($envelope, $violations, $data);
+        }
+
+        assert($turnId !== null && $delta !== null && $revision !== null);
+
+        return new TurnDictionaryDeltaEvent($envelope, $turnId, $delta, $revision, Payload::extra($data, ['turn_id', 'dictionary_delta', 'dictionary_revision']));
+    }
+
+    /**
+     * @param  list<string>  $violations
+     */
+    private function anonymizationBinding(EventEnvelope $envelope, ?string $turnId, array &$violations, string $type): void
+    {
+        // ATP v3 only is enforced explicitly in decode() before dispatch:
+        // a v2 envelope carrying these types already becomes a redacted
+        // violation there, even when it is otherwise legacy-valid.
+        if ($envelope->agent !== null) {
+            $violations[] = sprintf('%s: event requires null agent.', $type);
+        }
+        $this->assertTurnLinkage($envelope, $turnId, $violations, $type);
+    }
+
+    /**
+     * @param  list<string>  $violations
+     */
+    private function assertTurnLinkage(EventEnvelope $envelope, ?string $turnId, array &$violations, string $type): void
+    {
+        if ($envelope->turnId !== $turnId) {
+            $violations[] = sprintf('%s: payload turn_id must match the envelope turn_id.', $type);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  list<string>  $violations
+     * @return array{anonymize: ?bool, dictionaryRevision: ?int, dictionaryDelta: ?array<string, string>}
+     */
+    private function protectedMetadata(array $data, \stdClass $treeData, array &$violations, string $type): array
+    {
+        return [
+            'anonymize' => Payload::optionalStrictTrue($data, 'anonymize', $violations, $type),
+            'dictionaryRevision' => Payload::optionalNonNegativeInt($data, 'dictionary_revision', $violations, $type),
+            'dictionaryDelta' => Payload::optionalDictionary($treeData, 'dictionary_delta', $violations, $type),
+        ];
     }
 
     /**

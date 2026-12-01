@@ -120,7 +120,7 @@ final class ServicesTest extends TestCase
                 'retry' => RetrySafety::NeverRetry,
                 'invoke' => static fn (EnvaiClient $client): ChatMessageAccepted => $client->chats()->sendMessage(self::CHAT, new ChatMessageRequest('Summarize the last week of traffic')),
                 'extra' => static function (FakeTransport $transport, mixed $result): void {
-                    self::jsonBody($transport->requests[0], ['message' => 'Summarize the last week of traffic']);
+                    self::jsonBody($transport->requests[0], ['message' => 'Summarize the last week of traffic', 'anonymize' => false]);
                     self::assertInstanceOf(ChatMessageAccepted::class, $result);
                     self::assertSame(self::TURN, $result->turnId);
                 },

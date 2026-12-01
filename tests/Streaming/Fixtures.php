@@ -333,7 +333,7 @@ final class Fixtures
 
     /**
      * One valid envelope sample per known ATP event type, used to prove the
-     * decoder produces the right typed class for all 28 types.
+     * decoder produces the right typed class for all 31 types.
      *
      * @return array<string, mixed>
      */
@@ -363,6 +363,15 @@ final class Fixtures
                 break;
             case 'turn.steered':
                 $data = ['turn_id' => self::TURN_ID, 'text' => 'Preferisci il provider economico'];
+                break;
+            case 'turn.anonymization.started':
+                $data = ['turn_id' => self::TURN_ID];
+                break;
+            case 'turn.anonymization.finished':
+                $data = ['turn_id' => self::TURN_ID, 'status' => 'succeeded'];
+                break;
+            case 'turn.dictionary.delta':
+                $data = ['turn_id' => self::TURN_ID, 'dictionary_delta' => ['[EMAIL_1]' => 'alice@example.test'], 'dictionary_revision' => 2];
                 break;
             case 'agent.started':
                 $agent = $orchestrator;

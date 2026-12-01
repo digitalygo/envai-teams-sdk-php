@@ -144,12 +144,16 @@ final readonly class RequestExecutor
     {
         $request = $this->applyDefaultHeaders($request);
 
-        $this->log(sprintf('Streaming %s %s.', $request->method, UriRedactor::redact($request->uri)));
+        $this->log(sprintf('Streaming %s %s.', $request->method, $this->logTarget($request->uri)));
 
         try {
             $response = $this->transport->send($request);
         } catch (TransportException $e) {
-            $this->log(sprintf('Streaming transport failure for %s %s: %s.', $request->method, UriRedactor::redact($request->uri), $e->getMessage()));
+            if ($this->isDictionaryRequest($request->uri)) {
+                $this->log('Streaming transport failure for dictionary recovery.');
+            } else {
+                $this->log(sprintf('Streaming transport failure for %s %s: %s.', $request->method, UriRedactor::redact($request->uri), $e->getMessage()));
+            }
 
             throw $e;
         }
@@ -215,15 +219,23 @@ final readonly class RequestExecutor
 
     private function execute(HttpRequest $request, int $attempt): HttpResponse
     {
-        $this->log(sprintf('Sending %s %s (attempt %d).', $request->method, UriRedactor::redact($request->uri), $attempt));
+        $target = $this->logTarget($request->uri);
+        $this->log(sprintf('Sending %s %s (attempt %d).', $request->method, $target, $attempt));
 
         try {
             $response = $this->transport->send($request);
         } catch (TransportException $e) {
-            $this->log(sprintf('Transport failure for %s %s: %s.', $request->method, UriRedactor::redact($request->uri), $e->getMessage()));
+            if ($this->isDictionaryRequest($request->uri)) {
+                // Dictionary transport failures are sanitized downstream;
+                // never log the transport message or context here, and
+                // never log dynamic path values for this route.
+                $this->log('Transport failure for dictionary recovery.');
+            } else {
+                $this->log(sprintf('Transport failure for %s %s: %s.', $request->method, UriRedactor::redact($request->uri), $e->getMessage()));
+            }
 
             if ($this->canRetryTransport($request, $e, $attempt)) {
-                $this->log(sprintf('Retrying %s %s after transport failure (attempt %d).', $request->method, UriRedactor::redact($request->uri), $attempt));
+                $this->log(sprintf('Retrying %s %s after transport failure (attempt %d).', $request->method, $target, $attempt));
                 $this->delay($request, $attempt + 1, null);
 
                 return $this->execute($request, $attempt + 1);
@@ -234,15 +246,27 @@ final readonly class RequestExecutor
 
         if ($this->canRetryStatus($request, $response, $attempt)) {
             $retryAfter = ErrorMapper::retryAfterSeconds($response->headers);
-            $this->log(sprintf('Retrying %s %s after HTTP %d (attempt %d).', $request->method, UriRedactor::redact($request->uri), $response->status, $attempt));
+            $this->log(sprintf('Retrying %s %s after HTTP %d (attempt %d).', $request->method, $target, $response->status, $attempt));
             $this->delay($request, $attempt + 1, $retryAfter);
 
             return $this->execute($request, $attempt + 1);
         }
 
-        $this->log(sprintf('Received HTTP %d for %s %s (attempt %d).', $response->status, $request->method, UriRedactor::redact($request->uri), $attempt));
+        $this->log(sprintf('Received HTTP %d for %s %s (attempt %d).', $response->status, $request->method, $target, $attempt));
 
         return $response;
+    }
+
+    private function isDictionaryRequest(string $uri): bool
+    {
+        $path = parse_url($uri, PHP_URL_PATH);
+
+        return is_string($path) && preg_match('#/chats/[^/]+/dictionary$#D', $path) === 1;
+    }
+
+    private function logTarget(string $uri): string
+    {
+        return $this->isDictionaryRequest($uri) ? 'dictionary recovery' : UriRedactor::redact($uri);
     }
 
     private function canRetryStatus(HttpRequest $request, HttpResponse $response, int $attempt): bool

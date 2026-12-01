@@ -64,6 +64,7 @@ final class RunnerScopeSecurityTest extends TestCase
             $frame = Fixtures::sample($type);
             $frame['chat_id'] = $request->envelope->chatId;
             $frame['turn_id'] = $request->envelope->turnId;
+            $frame['data']['turn_id'] = $frame['turn_id'];
             $terminal = (new AtpEventDecoder)->decode(json_encode($frame, JSON_THROW_ON_ERROR));
             $results = $harness->runner->handleEvents([$terminal, $request], $request->envelope->chatId);
             $this->assertSame(0, $tool->invocations);

@@ -64,6 +64,7 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
         $headers = $this->selectedHeaders($request->headers);
         $uri = $this->selectedUri($request->uri, $kind);
         $attachmentIds = [];
+        $anonymizeOptIn = false;
         if ($mutation && is_string($request->body) && preg_match('#/chats/[^/]+/messages$#', $request->uri)) {
             $body = json_decode($request->body, true);
             $attachmentIds = is_array($body) ? ($body['attachment_ids'] ?? []) : [];
@@ -85,13 +86,26 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
             $nativeFeature = 'independent_jobs';
         } elseif (preg_match('#/chats/[^/]+/classify-choice$#', $uri)) {
             $nativeFeature = 'finite_choice_classification';
+        } elseif (strtoupper($request->method) === 'GET' && preg_match('#/chats/[^/]+/dictionary$#', (string) parse_url($uri, PHP_URL_PATH))) {
+            // Dictionary recovery is gated by the contract 3
+            // pii_anonymization capability, not by the nativeTasks
+            // extension. Assigning the route feature requires the
+            // advertised capability before the request is sent and keeps
+            // a specified auth-scoped 404 (no dictionary snapshot or
+            // unknown chat) on the ordinary NotFound path instead of the
+            // generic contract rejection for unknown contract 3 routes.
+            // Contract 2 is still rejected below, so no v2 downgrade
+            // happens and no fallback request is attempted.
+            $nativeFeature = 'pii_anonymization';
         }
-        if ($nativeFeature !== null && (! $this->nativeTasks || $this->version !== 3)) {
-            throw new ContractCompatibilityException('Native background operations require contract 3 with nativeTasks enabled.');
+        if ($nativeFeature !== null && ($this->version !== 3 || ($nativeFeature !== 'pii_anonymization' && ! $this->nativeTasks))) {
+            throw new ContractCompatibilityException($nativeFeature === 'pii_anonymization'
+                ? 'Dictionary recovery requires contract 3.'
+                : 'Native background operations require contract 3 with nativeTasks enabled.');
         }
         if ($mutation || $nativeFeature !== null) {
             $this->preflight($request);
-            if ($this->nativeTasks && $kind === 'atp' && ! $this->hasFeature('detached_background')) {
+            if ($this->nativeTasks && $kind === 'atp' && $nativeFeature !== 'pii_anonymization' && ! $this->hasFeature('detached_background')) {
                 throw new UnsupportedCapabilityException('Server does not advertise detached_background for the native task extension.');
             }
             if ($nativeFeature !== null && ! $this->hasFeature($nativeFeature)) {
@@ -112,6 +126,22 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
                     }
                     if (array_key_exists($field, $nativeBody) && (! $this->nativeTasks || ! $this->hasFeature($feature))) {
                         throw new UnsupportedCapabilityException('Server does not advertise '.$feature.'.');
+                    }
+                }
+                // An opted-in anonymized ordinary message requires the
+                // positively advertised pii_anonymization capability on
+                // contract 3. The fleet is not homogeneous, so the feature
+                // is verified per send instead of assumed. An unprotected
+                // message (anonymize absent or false) is unchanged, and
+                // contract 2 is rejected here (and for every mutation
+                // above) instead of downgrading to an unprotected send.
+                if ($ordinaryMessage && ($nativeBody['anonymize'] ?? null) === true) {
+                    $anonymizeOptIn = true;
+                    if ($this->version !== 3) {
+                        throw new ContractCompatibilityException('Anonymized message requires contract 3.');
+                    }
+                    if (! $this->hasFeature('pii_anonymization')) {
+                        throw new UnsupportedCapabilityException('Server does not advertise pii_anonymization.');
                     }
                 }
             }
@@ -139,10 +169,32 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
         if ($this->nativeTasks && in_array($kind, ['atp', 'capabilities'], true) && $response->status >= 200 && $response->status < 300) {
             $this->assertNativeAcknowledgment($response->headers);
         }
+        // A 404 on a route with a known feature (including dictionary
+        // recovery) is a specified resource 404 and is returned for the
+        // ordinary ErrorMapper NotFound handling. A 404 on a route
+        // without one is treated as a rejected contract 3 route.
         if ($this->version === 3 && $response->status === 404 && $nativeFeature === null && in_array($kind, ['atp', 'capabilities'], true)) {
             throw new ContractCompatibilityException('The server rejected the contract 3 route; no fallback was attempted.');
         }
+        // A dictionary 404 with an explicit contract response version
+        // conflict is a compatibility failure, not resource absence: the
+        // verified NotFound path requires no conflicting version signal.
+        if ($nativeFeature === 'pii_anonymization' && $response->status === 404) {
+            $this->assertDictionaryErrorVersion($response);
+        }
         if ($response->status >= 200 && $response->status < 300) {
+            if ($anonymizeOptIn && ($this->json($response)['anonymize'] ?? null) !== true) {
+                // Wire correctness for an opted-in POST: the acceptance
+                // must confirm literal true. Any other value (including
+                // an omitted field) is a fixed protocol diagnostic; the
+                // untrusted body is never echoed and this non-transport
+                // failure is not retried by the executor. An unprotected
+                // POST (anonymize absent or false) is unaffected. The
+                // low-level typed ChatMessageAccepted is kept so direct
+                // callers can make their own fail-closed decisions when
+                // they hydrate it below this wire layer.
+                throw new ContractCompatibilityException('Anonymized message acceptance did not confirm anonymize=true.');
+            }
             if ($attachmentIds !== [] && ($this->json($response)['attachment_ids'] ?? null) !== $attachmentIds) {
                 throw new ContractCompatibilityException('Message acceptance omitted or changed attachment IDs.');
             }
@@ -317,6 +369,63 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
                 throw new ContractCompatibilityException('The server cannot serve the selected contract (HTTP '.$response->status.').');
             }
         }
+    }
+
+    /**
+     * Rejects a dictionary 404 that carries an explicit contract response
+     * version conflict. Only a verified 404 (no conflicting header or
+     * body version signal) may surface as resource absence; any explicit
+     * conflict is a compatibility failure.
+     */
+    private function assertDictionaryErrorVersion(HttpResponse $response): void
+    {
+        $headerValues = $response->headers['x-envai-contract-version'] ?? [];
+        if ($headerValues !== [] && $headerValues !== [(string) $this->version]) {
+            throw new ContractCompatibilityException('Dictionary recovery response has an incompatible contract version.');
+        }
+        if ($response->body === null || $response->body === '') {
+            return;
+        }
+        $decoded = json_decode($response->body, true);
+        if (! is_array($decoded)) {
+            return;
+        }
+        foreach (['contract_version', 'protocol_version'] as $key) {
+            if ($this->conflictingVersion($decoded[$key] ?? null)) {
+                throw new ContractCompatibilityException('Dictionary recovery response has an incompatible contract version.');
+            }
+        }
+        $error = $decoded['error'] ?? null;
+        if (! is_array($error)) {
+            return;
+        }
+        foreach (['contract_version', 'protocol_version'] as $key) {
+            if ($this->conflictingVersion($error[$key] ?? null)) {
+                throw new ContractCompatibilityException('Dictionary recovery response has an incompatible contract version.');
+            }
+        }
+        $type = $error['type'] ?? null;
+        if (is_string($type) && in_array($type, ['unsupported_contract_version', 'contract_upgrade_required'], true)) {
+            throw new ContractCompatibilityException('Dictionary recovery response has an incompatible contract version.');
+        }
+    }
+
+    private function conflictingVersion(mixed $value): bool
+    {
+        if ($value === null) {
+            return false;
+        }
+        if (is_int($value)) {
+            return $value !== $this->version;
+        }
+        if (is_string($value) && preg_match('/^-?[0-9]+$/D', $value) === 1) {
+            return (int) $value !== $this->version;
+        }
+
+        // Any other explicit version (numeric float, bool, collection,
+        // object or non-numeric string) is malformed, not absent: it
+        // must be rejected rather than treated as a verified 404.
+        return true;
     }
 
     /** @param array<string, list<string>> $headers */
