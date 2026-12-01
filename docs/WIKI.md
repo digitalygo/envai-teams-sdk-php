@@ -156,3 +156,11 @@ The PHP `Completion::$terminalSnapshot` property is an optional `CompletionTermi
 ## Source conversion diagnostics
 
 Source metadata may include `conversion.error_code` (sanitized machine code or null), `conversion.recoverable` (boolean) and `conversion.next_retry_at` (timestamp or null). `recoverable` is true only while an automatic technical recovery is durably scheduled and currently eligible, with attempts remaining and a source that has not completed or been withdrawn. The timestamp exposes that actual retry schedule. Initial queued work, healthy running, completed or withdrawn sources, terminal failures and exhausted retries report false/null. These fields do not promise operator repair or reveal raw provider responses. Older responses may omit the diagnostics. Example error codes include `provider_limit_exceeded`, `audio_track_missing` and `ffs_document_resource_limit`; branch on stable codes rather than free-form provider messages. A failed conversion never supplies a successful placeholder document.
+
+### Workspace Files metadata
+
+`$client->workspaceFiles()->readOrList($workspaceId, $path)` returns typed
+`wiki` metadata on managed files and directory entries. Managed directory reads
+can also return a typed `wikiSources` list, including pending sources that do
+not yet have a readable path. An absent list is `null`; an empty list contains
+no sources. This projection does not replace the standalone source API.

@@ -30,7 +30,7 @@ final class CurrentServerContractTest extends TestCase
     {
         $provenance = self::fixture('provenance.json');
         $this->assertSame('digitalygo/envai-teams', $provenance->repository);
-        $this->assertSame('83979ec1ce939f0313dffefcc586cac7d3426301', $provenance->commit);
+        $this->assertSame('cc1ca7f7384bc7dd86f277d026e9c4f88386491b', $provenance->commit);
         $this->assertSame('c907371b252244cf7a2475d6326e90a28da82880', $provenance->base_commit);
         $this->assertSame('pinned backend commit', $provenance->snapshot_status);
         $this->assertSame(147, $provenance->operations);

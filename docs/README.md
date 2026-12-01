@@ -39,7 +39,7 @@ features through `capabilities()`.
 The [provenance manifest](../tests/fixtures/current-server/provenance.json)
 records the exact upstream revision and content hashes of all six source
 snapshots (147 operations, six sources), pinned to backend commit
-`83979ec1ce939f0313dffefcc586cac7d3426301`. Locally generated regression
+`cc1ca7f7384bc7dd86f277d026e9c4f88386491b`. Locally generated regression
 fixtures are listed separately. The tests verify the retained bytes without
 contacting a production service. Contract examples, resource IDs and
 cryptographic test vectors are synthetic and are not credentials or customer

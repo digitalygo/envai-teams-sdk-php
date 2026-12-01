@@ -4,7 +4,7 @@
 > Everything on this page is unreleased source on top of tag `v1.4.0`. It is
 > not part of any tagged release, and no Packagist version or backend
 > deployment is implied. Contract snapshots are pinned to backend commit
-> `83979ec1ce939f0313dffefcc586cac7d3426301`.
+> `cc1ca7f7384bc7dd86f277d026e9c4f88386491b`.
 
 All examples assume `$envai` is an `EnvaiClient` and that IDs belong to the
 project of the configured key.

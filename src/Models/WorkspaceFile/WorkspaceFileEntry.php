@@ -15,7 +15,7 @@ use Digitalygo\Envai\Models\Internal\Wire;
 final readonly class WorkspaceFileEntry implements ArrayHydratable
 {
     /**
-     * @param  array<string, mixed>  $extra  Unknown payload keys preserved for forward compatibility.
+     * @param  array<string, mixed>  $extra  Unknown payload keys, including legacy raw Wiki metadata for compatibility.
      */
     public function __construct(
         public string $path,
@@ -25,6 +25,7 @@ final readonly class WorkspaceFileEntry implements ArrayHydratable
         public ?string $modifiedAt,
         public ?string $mimeType,
         public array $extra = [],
+        public ?WorkspaceFileWikiEntry $wiki = null,
     ) {}
 
     /**
@@ -42,6 +43,7 @@ final readonly class WorkspaceFileEntry implements ArrayHydratable
             modifiedAt: Wire::nullableString($data, 'modified_at', $context),
             mimeType: Wire::nullableString($data, 'mime_type', $context),
             extra: Wire::extra($data, ['path', 'name', 'type', 'size', 'modified_at', 'mime_type']),
+            wiki: array_key_exists('wiki', $data) ? WorkspaceFileWikiEntry::fromArray(Wire::objectArray($data, 'wiki', $context)) : null,
         );
     }
 
@@ -59,6 +61,11 @@ final readonly class WorkspaceFileEntry implements ArrayHydratable
             'mime_type' => $this->mimeType,
         ];
 
-        return array_merge($payload, $this->extra);
+        $payload = array_merge($payload, $this->extra);
+        if ($this->wiki !== null) {
+            $payload['wiki'] = $this->wiki->toArray();
+        }
+
+        return $payload;
     }
 }

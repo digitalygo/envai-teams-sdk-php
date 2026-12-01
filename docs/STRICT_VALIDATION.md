@@ -36,7 +36,7 @@ accepted as an empty object, so exact empty-array log metadata from the server
 stays compatible.
 
 The canonical OpenAPI document (147 operations) is pinned to backend commit
-`83979ec1ce939f0313dffefcc586cac7d3426301`. The repository tracks six contract
+`cc1ca7f7384bc7dd86f277d026e9c4f88386491b`. The repository tracks six contract
 snapshots pinned to that commit, but the HTTP validator reads only the single
 OpenAPI snapshot offline.
 
