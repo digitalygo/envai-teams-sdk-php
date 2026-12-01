@@ -90,6 +90,16 @@ final class RunnerHarness
     }
 
     /**
+     * Builds a properly scoped ATP v3 event for the harness key and kid.
+     *
+     * @param  array<string, mixed>  $args
+     */
+    public function scopedEvent(string $callId, string $toolName, array $args = [], string $chatId = 'cht_01ARZ3NDEKTSV4RRFFQ69G5FAV', string $turnId = 'cmpl_01ARZ3NDEKTSV4RRFFQ69G5FAV'): AgentToolRequestEvent
+    {
+        return ToolRequestFactory::scopedSigned($callId, $toolName, $args, $this->keys['secret'], $this->kid, $chatId, $turnId);
+    }
+
+    /**
      * Returns the most recent recorded submission for the given call id.
      *
      * @return array{chatId: string, callId: string, output: string, isError: bool}

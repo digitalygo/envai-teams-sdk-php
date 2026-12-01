@@ -84,6 +84,32 @@ final class TestKeys
     }
 
     /**
+     * Signs the scoped preimage
+     * `envai-teams:client-tool:scope:v1\n<chat_id>\n<turn_id>\n<call_id>\n<tool_name>\n<rfc8785_args>`
+     * exactly as the Teams foreground broker does (no trailing newline).
+     *
+     * @param  array<string, mixed>  $args
+     * @param  non-empty-string  $secretKey
+     */
+    public static function signScoped(string $chatId, string $turnId, string $callId, string $toolName, array $args, string $secretKey): string
+    {
+        $preimage = "envai-teams:client-tool:scope:v1\n".$chatId."\n".$turnId."\n".$callId."\n".$toolName."\n".CanonicalJsonSerializer::serialize(new JsonObject($args));
+
+        return self::b64url(sodium_crypto_sign_detached($preimage, $secretKey));
+    }
+
+    /**
+     * Signs an explicit scoped preimage, for rebinding negatives where
+     * one coordinate is changed after signing.
+     *
+     * @param  non-empty-string  $secretKey
+     */
+    public static function signScopedPayload(string $preimage, string $secretKey): string
+    {
+        return self::b64url(sodium_crypto_sign_detached($preimage, $secretKey));
+    }
+
+    /**
      * Signs an explicit canonical JSON payload (used to prove RFC 8785
      * compliance against hand-computed forms).
      *

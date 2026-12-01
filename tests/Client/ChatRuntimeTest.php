@@ -67,7 +67,7 @@ final class ChatRuntimeTest extends TestCase
 
         $this->assertSame('POST', $request->method);
         $this->assertSame('/api/v1/atp/v3/chats/'.self::CHAT.'/messages', parse_url($request->uri, PHP_URL_PATH));
-        $this->assertSame(['message' => 'Ciao'], json_decode((string) $request->body, true, 512, JSON_THROW_ON_ERROR));
+        $this->assertSame(['message' => 'Ciao', 'anonymize' => false], json_decode((string) $request->body, true, 512, JSON_THROW_ON_ERROR));
     }
 
     public function test_send_and_wait_round_trips_over_a_scripted_connection(): void
@@ -98,7 +98,7 @@ final class ChatRuntimeTest extends TestCase
 
         $this->assertSame('POST', $messageRequest->method);
         $this->assertSame('/api/v1/atp/v3/chats/'.self::CHAT.'/messages', parse_url($messageRequest->uri, PHP_URL_PATH));
-        $this->assertSame(['message' => 'Ciao'], json_decode((string) $messageRequest->body, true, 512, JSON_THROW_ON_ERROR));
+        $this->assertSame(['message' => 'Ciao', 'anonymize' => false], json_decode((string) $messageRequest->body, true, 512, JSON_THROW_ON_ERROR));
     }
 
     public function test_send_and_stream_yields_the_accepted_turn_events(): void
@@ -141,6 +141,7 @@ final class ChatRuntimeTest extends TestCase
             $request = $transport->requests[1];
             $this->assertSame([
                 'message' => 'hi',
+                'anonymize' => false,
                 'strict_model' => false,
                 'model' => 'Vendor/Model',
                 'attachment_ids' => ['att_b', 'att_a'],
@@ -151,7 +152,7 @@ final class ChatRuntimeTest extends TestCase
 
             $transport->queueResponse($this->topLevelResponse(['status' => 'accepted', 'turn_id' => Fixtures::TURN_ID]));
             $chat->sendMessage('next');
-            $this->assertSame(['message' => 'next'], json_decode((string) $transport->requests[2]->body, true, 512, JSON_THROW_ON_ERROR));
+            $this->assertSame(['message' => 'next', 'anonymize' => false], json_decode((string) $transport->requests[2]->body, true, 512, JSON_THROW_ON_ERROR));
         }
     }
 
@@ -186,11 +187,11 @@ final class ChatRuntimeTest extends TestCase
                 iterator_to_array($result);
             }
             $wire = json_decode((string) $transport->requests[0]->body, true, 512, JSON_THROW_ON_ERROR);
-            $this->assertSame(['message' => 'hi', 'model' => 'Vendor/Model'], $wire);
+            $this->assertSame(['message' => 'hi', 'anonymize' => false, 'model' => 'Vendor/Model'], $wire);
             $this->assertSame('key-1', $transport->requests[0]->headers['idempotency-key'][0]);
             $transport->queueResponse($this->topLevelResponse(['status' => 'accepted', 'turn_id' => Fixtures::TURN_ID]));
             $chat->sendMessage('next');
-            $this->assertSame(['message' => 'next'], json_decode((string) $transport->requests[1]->body, true, 512, JSON_THROW_ON_ERROR));
+            $this->assertSame(['message' => 'next', 'anonymize' => false], json_decode((string) $transport->requests[1]->body, true, 512, JSON_THROW_ON_ERROR));
         }
     }
 

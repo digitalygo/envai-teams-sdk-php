@@ -509,6 +509,40 @@ final class RequestExecutorTest extends TestCase
         $this->assertNull($result->contentLength);
     }
 
+    public function test_dictionary_transport_failure_log_uses_fixed_diagnostic_without_message_or_path(): void
+    {
+        $this->transport->queueException(new TransportException('failure for alice@example.test', ['detail' => 'alice@example.test']));
+        try {
+            $this->executor()->send(HttpRequest::get('https://api.envai.dev/api/v1/atp/v3/chats/cht_01j5abcdefghjkmnpqrstvwxyz/dictionary?turn_id=cmpl_01j5abcdefghjkmnpqrstvwxyz'));
+            self::fail('Transport failure was swallowed.');
+        } catch (TransportException $e) {
+            self::assertSame('failure for alice@example.test', $e->getMessage());
+        }
+        self::assertNotEmpty($this->logger->records);
+        foreach ($this->logger->records as $record) {
+            self::assertStringNotContainsString('alice@example.test', $record['message']);
+            self::assertStringNotContainsString('cht_01j5abcdefghjkmnpqrstvwxyz', $record['message']);
+            self::assertStringNotContainsString('cmpl_01j5abcdefghjkmnpqrstvwxyz', $record['message']);
+            self::assertStringNotContainsString('failure for alice@example.test', $record['message']);
+            self::assertSame([], $record['context']);
+        }
+        $messages = implode("\n", array_column($this->logger->records, 'message'));
+        self::assertStringContainsString('Transport failure for dictionary recovery.', $messages);
+    }
+
+    public function test_non_dictionary_transport_failure_log_keeps_message_unchanged(): void
+    {
+        $this->transport->queueException(new TransportException('ordinary failure detail'));
+        try {
+            $this->executor()->send(HttpRequest::get('https://api.envai.dev/up'));
+            self::fail('Transport failure was swallowed.');
+        } catch (TransportException) {
+        }
+        $messages = implode("\n", array_column($this->logger->records, 'message'));
+        self::assertStringContainsString('ordinary failure detail', $messages);
+        self::assertStringContainsString('https://api.envai.dev/up', $messages);
+    }
+
     public function test_send_streaming_maps_error_status_to_exception(): void
     {
         $this->transport->queueResponse(new HttpResponse(

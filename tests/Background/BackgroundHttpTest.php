@@ -347,7 +347,7 @@ final class BackgroundHttpTest extends TestCase
         $transport->responses = [self::response(ContractNegotiationTest::capabilities()), self::response(['status' => 'accepted', 'turn_id' => 't'], status: 202)];
         $client = new EnvaiClient(new EnvaiConfig('https://envai.example', new SensitiveString('test')), $transport);
         $client->chats()->sendMessage('c', new ChatMessageRequest('hi', strictModel: true, model: 'exact/Model'));
-        self::assertSame(['message' => 'hi', 'strict_model' => true, 'model' => 'exact/Model'], json_decode($transport->requests[1]->body, true));
+        self::assertSame(['message' => 'hi', 'anonymize' => false, 'strict_model' => true, 'model' => 'exact/Model'], json_decode($transport->requests[1]->body, true));
         foreach ($transport->requests as $request) {
             self::assertArrayNotHasKey('x-envai-extensions', $request->headers);
         }
@@ -360,7 +360,7 @@ final class BackgroundHttpTest extends TestCase
             $transport->responses = [self::response(ContractNegotiationTest::capabilities()), self::response(['status' => 'accepted', 'turn_id' => 't'], status: 202)];
             $client = new EnvaiClient(new EnvaiConfig('https://envai.example', new SensitiveString('test')), $transport);
             $client->chats()->sendMessage('c', new ChatMessageRequest('hi', strictModel: $strict, model: $model));
-            $expected = ['message' => 'hi'];
+            $expected = ['message' => 'hi', 'anonymize' => false];
             if ($strict !== null) {
                 $expected['strict_model'] = $strict;
             }
@@ -379,7 +379,7 @@ final class BackgroundHttpTest extends TestCase
         [$client, $transport] = $this->setupClient(['detached_background']);
         $transport->responses[] = self::response(['status' => 'accepted', 'turn_id' => 't'], status: 202);
         $client->chats()->sendMessage('c', new ChatMessageRequest('hi', strictModel: true, model: 'Vendor/Model'));
-        self::assertSame(['message' => 'hi', 'strict_model' => true, 'model' => 'Vendor/Model'], json_decode($transport->requests[1]->body, true));
+        self::assertSame(['message' => 'hi', 'anonymize' => false, 'strict_model' => true, 'model' => 'Vendor/Model'], json_decode($transport->requests[1]->body, true));
     }
 
     public function test_non_message_native_strict_policy_still_requires_its_feature(): void

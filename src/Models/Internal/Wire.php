@@ -425,6 +425,21 @@ final class Wire
 
     /**
      * @param  array<string, mixed>  $data
+     * @return array<string, string>
+     */
+    public static function dictionary(array $data, string $key, string $context): array
+    {
+        $value = self::presentOrFail($data, $key, $context);
+
+        if (! is_array($value)) {
+            throw new \InvalidArgumentException(sprintf('%s payload field "%s" must be an object, got %s.', $context, $key, get_debug_type($value)));
+        }
+
+        return DictionaryValidator::validate($value, $context);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
      */
     public static function presentOrFail(array $data, string $key, string $context): mixed
     {

@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Digitalygo\Envai\Streaming\Atp;
 
+use Digitalygo\Envai\Models\Internal\DictionaryValidator;
 use Digitalygo\Envai\Models\Internal\Wire;
 use Digitalygo\Envai\Models\Json\JsonArray;
 use Digitalygo\Envai\Models\Json\JsonObject;
 use Digitalygo\Envai\Models\Usage\BillingState;
 use Digitalygo\Envai\Models\Usage\UsageCost;
+use Digitalygo\Envai\Streaming\Events\ScopedToolSignature;
 use Digitalygo\Envai\Streaming\Events\ToolKind;
 use Digitalygo\Envai\Streaming\Events\ToolSignature;
 use Digitalygo\Envai\Streaming\Events\Usage;
@@ -385,11 +387,58 @@ final class Payload
             return null;
         }
 
+        // A well-formed `scoped` proof is promoted to the typed
+        // property and leaves `extra`; a malformed one stays in
+        // `extra` untouched so the strict verifier can reject it
+        // explicitly instead of silently falling back to the legacy
+        // proof. Legacy consumers ignore both.
+        $scoped = self::scopedSignature($value);
+        $extra = self::extra($value, ['alg', 'kid', 'sig', 'scoped']);
+
+        if (array_key_exists('scoped', $value) && $scoped === null) {
+            $extra['scoped'] = $value['scoped'];
+        }
+
         return new ToolSignature(
             alg: $alg,
             kid: $kid,
             sig: $sig,
-            extra: self::extra($value, ['alg', 'kid', 'sig']),
+            extra: $extra,
+            scoped: $scoped,
+        );
+    }
+
+    /**
+     * Decodes the optional `signature.scoped` object when it is a
+     * well-formed `{version: int, kid: string, sig: string}` proof.
+     *
+     * @param  array<string, mixed>  $value
+     */
+    private static function scopedSignature(array $value): ?ScopedToolSignature
+    {
+        if (! array_key_exists('scoped', $value)) {
+            return null;
+        }
+
+        $scoped = $value['scoped'];
+
+        if (! is_array($scoped)) {
+            return null;
+        }
+
+        $version = $scoped['version'] ?? null;
+        $kid = $scoped['kid'] ?? null;
+        $sig = $scoped['sig'] ?? null;
+
+        if (! is_int($version) || ! is_string($kid) || ! is_string($sig)) {
+            return null;
+        }
+
+        return new ScopedToolSignature(
+            version: $version,
+            kid: $kid,
+            sig: $sig,
+            extra: self::extra(self::stringKeyed($scoped), ['version', 'kid', 'sig']),
         );
     }
 
@@ -499,6 +548,93 @@ final class Payload
         }
 
         return self::int($data, $key, $violations, $type);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  list<string>  $violations
+     * @return array<string, string>|null
+     */
+    public static function dictionary(array $data, string $key, array &$violations, string $type): ?array
+    {
+        if (! array_key_exists($key, $data)) {
+            $violations[] = sprintf('%s: payload field "%s" is required.', $type, $key);
+
+            return null;
+        }
+
+        $value = $data[$key];
+
+        if (! is_array($value)) {
+            $violations[] = sprintf('%s: payload field "%s" must be an object, got %s.', $type, $key, get_debug_type($value));
+
+            return null;
+        }
+
+        try {
+            return DictionaryValidator::validate($value, $type);
+        } catch (\InvalidArgumentException $exception) {
+            $violations[] = sprintf('%s: payload field "%s" is invalid.', $type, $key);
+
+            return null;
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  list<string>  $violations
+     * @return array<string, string>|null
+     */
+    public static function optionalDictionary(array $data, string $key, array &$violations, string $type): ?array
+    {
+        if (! array_key_exists($key, $data)) {
+            return null;
+        }
+
+        return self::dictionary($data, $key, $violations, $type);
+    }
+
+    /**
+     * Optional strict-true flag: absent yields null, a present value must be
+     * exactly true.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  list<string>  $violations
+     */
+    public static function optionalStrictTrue(array $data, string $key, array &$violations, string $type): ?bool
+    {
+        if (! array_key_exists($key, $data)) {
+            return null;
+        }
+
+        if ($data[$key] !== true) {
+            $violations[] = sprintf('%s: payload field "%s" must be true.', $type, $key);
+
+            return null;
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  list<string>  $violations
+     */
+    public static function optionalNonNegativeInt(array $data, string $key, array &$violations, string $type): ?int
+    {
+        if (! array_key_exists($key, $data)) {
+            return null;
+        }
+
+        $value = self::int($data, $key, $violations, $type);
+
+        if ($value !== null && $value < 0) {
+            $violations[] = sprintf('%s: payload field "%s" must be a nonnegative integer.', $type, $key);
+
+            return null;
+        }
+
+        return $value;
     }
 
     /**

@@ -5,8 +5,17 @@ declare(strict_types=1);
 namespace Digitalygo\Envai\Client\Internal;
 
 use Digitalygo\Envai\Contracts\ResponseBodySink;
+use Digitalygo\Envai\Exceptions\AccessDeniedException;
+use Digitalygo\Envai\Exceptions\ApiException;
+use Digitalygo\Envai\Exceptions\AuthenticationException;
+use Digitalygo\Envai\Exceptions\ConflictException;
 use Digitalygo\Envai\Exceptions\EnvaiException;
+use Digitalygo\Envai\Exceptions\NotFoundException;
+use Digitalygo\Envai\Exceptions\PaymentRequiredException;
 use Digitalygo\Envai\Exceptions\ProtocolViolationException;
+use Digitalygo\Envai\Exceptions\RateLimitException;
+use Digitalygo\Envai\Exceptions\ServerException;
+use Digitalygo\Envai\Exceptions\ValidationException;
 use Digitalygo\Envai\Http\AuthenticationMode;
 use Digitalygo\Envai\Http\Client\EnvelopeMode;
 use Digitalygo\Envai\Http\Client\ErrorMapper;
@@ -18,6 +27,7 @@ use Digitalygo\Envai\Http\HttpRequest;
 use Digitalygo\Envai\Http\HttpResponse;
 use Digitalygo\Envai\Http\MultipartBody;
 use Digitalygo\Envai\Http\RetrySafety;
+use Digitalygo\Envai\Models\Common\ApiError;
 use Digitalygo\Envai\Models\Common\ArrayHydratable;
 
 /**
@@ -103,8 +113,9 @@ final readonly class TypedRequester
         AuthenticationMode $auth = AuthenticationMode::Bearer,
         RetrySafety $retry = RetrySafety::Safe,
         ?string $idempotencyKey = null,
+        ?int $expectedStatus = null,
     ): object {
-        $response = $this->execute($this->build($method, $this->uris->api($path, $query), $body, $auth, $retry, idempotencyKey: $idempotencyKey));
+        $response = $this->execute($this->build($method, $this->uris->api($path, $query), $body, $auth, $retry, idempotencyKey: $idempotencyKey), $expectedStatus);
 
         return match ($mode) {
             EnvelopeMode::Envelope => $this->codec->decodeEnvelopeInto((string) $response->body, $class),
@@ -177,8 +188,9 @@ final readonly class TypedRequester
         mixed $body,
         AuthenticationMode $auth = AuthenticationMode::Bearer,
         RetrySafety $retry = RetrySafety::Safe,
+        ?int $expectedStatus = null,
     ): array {
-        $response = $this->execute($this->build($method, $this->uris->api($path, $query), $body, $auth, $retry));
+        $response = $this->execute($this->build($method, $this->uris->api($path, $query), $body, $auth, $retry), $expectedStatus);
 
         try {
             $decoded = json_decode((string) $response->body, true, 512, JSON_THROW_ON_ERROR);
@@ -290,15 +302,67 @@ final readonly class TypedRequester
         return ['idempotency-key' => $key];
     }
 
-    private function execute(HttpRequest $request): HttpResponse
+    private function execute(HttpRequest $request, ?int $expectedStatus = null): HttpResponse
     {
         $response = $this->executor->send($request);
+
+        if ($expectedStatus !== null) {
+            // Exact-status calls (opt-in protected sends, dictionary
+            // recovery) are status-first: any non-matching status is
+            // mapped from the status alone, before the legacy
+            // ErrorMapper can embed the untrusted body or headers in
+            // the exception. A non-matching body (for example a 3xx
+            // redirect body or another 2xx acceptance) is never parsed
+            // as the payload; only the safe status is carried forward.
+            if ($response->status !== $expectedStatus) {
+                throw self::exactStatusException($response->status);
+            }
+
+            return $response;
+        }
 
         if ($response->status >= 400) {
             throw ErrorMapper::fromStatusAndBody($response->status, $response->body, $response->headers);
         }
 
         return $response;
+    }
+
+    /**
+     * Builds a sanitized exception from the HTTP status alone for an
+     * exact-status call. The typed subclass mirrors the status-only
+     * ErrorMapper mapping (and the dictionary sanitizer taxonomy, so
+     * 404 stays NotFound, 410 stays a plain ApiException and 429
+     * stays RateLimit) without the envelope type, body, headers,
+     * details or a previous exception. Non-error mismatches (an
+     * unexpected 2xx/3xx) keep the plain sanitized ApiException.
+     */
+    private static function exactStatusException(int $status): ApiException
+    {
+        $message = sprintf('Envai API responded with HTTP %d.', $status);
+        $type = match (true) {
+            $status === 401 => 'unauthenticated',
+            $status === 403 => 'access_denied',
+            $status === 404 => 'not_found',
+            $status === 409 => 'conflict',
+            $status === 422 => 'validation_error',
+            $status === 429 => 'too_many_requests',
+            $status >= 500 => 'server_error',
+            default => 'invalid_request',
+        };
+        $apiError = new ApiError($type, null, $message, null, null);
+
+        return match (true) {
+            $status === 402 => new PaymentRequiredException($message, $status, $apiError),
+            $status === 401 => new AuthenticationException($message, $status, $apiError),
+            $status === 403 => new AccessDeniedException($message, $status, $apiError),
+            $status === 404 => new NotFoundException($message, $status, $apiError),
+            $status === 409 => new ConflictException($message, $status, $apiError),
+            $status === 422 => new ValidationException($message, $status, $apiError),
+            $status === 429 => new RateLimitException($message, $status, $apiError),
+            $status >= 500 => new ServerException($message, $status, $apiError),
+            default => new ApiException($message, $status, $apiError),
+        };
     }
 
     /**

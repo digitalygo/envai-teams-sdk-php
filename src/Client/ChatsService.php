@@ -9,8 +9,21 @@ use Digitalygo\Envai\Configuration\SensitiveString;
 use Digitalygo\Envai\Contracts\CancellationToken;
 use Digitalygo\Envai\Contracts\EventStreamConnection;
 use Digitalygo\Envai\Contracts\EventStreamTransport;
+use Digitalygo\Envai\Exceptions\AccessDeniedException;
+use Digitalygo\Envai\Exceptions\ApiException;
+use Digitalygo\Envai\Exceptions\AuthenticationException;
+use Digitalygo\Envai\Exceptions\ConflictException;
 use Digitalygo\Envai\Exceptions\ContractCompatibilityException;
+use Digitalygo\Envai\Exceptions\EnvaiException;
+use Digitalygo\Envai\Exceptions\NotFoundException;
+use Digitalygo\Envai\Exceptions\PaymentRequiredException;
+use Digitalygo\Envai\Exceptions\ProtocolVersionException;
+use Digitalygo\Envai\Exceptions\ProtocolViolationException;
+use Digitalygo\Envai\Exceptions\RateLimitException;
+use Digitalygo\Envai\Exceptions\ServerException;
+use Digitalygo\Envai\Exceptions\TransportException;
 use Digitalygo\Envai\Exceptions\UnsupportedCapabilityException;
+use Digitalygo\Envai\Exceptions\ValidationException;
 use Digitalygo\Envai\Http\AuthenticationMode;
 use Digitalygo\Envai\Http\Client\EnvelopeMode;
 use Digitalygo\Envai\Http\Client\RequestExecutor;
@@ -20,6 +33,7 @@ use Digitalygo\Envai\Http\StreamRequest;
 use Digitalygo\Envai\Models\Chat\ApprovalDecisionRequest;
 use Digitalygo\Envai\Models\Chat\Chat;
 use Digitalygo\Envai\Models\Chat\ChatCreateRequest;
+use Digitalygo\Envai\Models\Chat\ChatDictionaryResponse;
 use Digitalygo\Envai\Models\Chat\ChatForked;
 use Digitalygo\Envai\Models\Chat\ChatMessageAccepted;
 use Digitalygo\Envai\Models\Chat\ChatMessageRequest;
@@ -42,6 +56,8 @@ use Digitalygo\Envai\Models\Chat\TaskCancelled;
 use Digitalygo\Envai\Models\Chat\TaskSnapshot;
 use Digitalygo\Envai\Models\Chat\ToolOutputRequest;
 use Digitalygo\Envai\Models\Chat\TurnAccepted;
+use Digitalygo\Envai\Models\Chat\TurnDictionaryResponse;
+use Digitalygo\Envai\Models\Common\ApiError;
 use Digitalygo\Envai\Models\Common\CleanupResult;
 use Digitalygo\Envai\Models\Common\ResourceCollection;
 use Digitalygo\Envai\Models\System\Capabilities;
@@ -94,6 +110,143 @@ final readonly class ChatsService
         if ($this->contractVersion !== 3 || ! $capabilities->supports($feature)) {
             throw new UnsupportedCapabilityException('Server does not advertise '.$feature.'.');
         }
+    }
+
+    /**
+     * Recovers the persisted PII dictionary for a chat, or the cumulative
+     * delta allocated during one turn, without relying on in-RAM SSE replay
+     * (GET /atp/v3/chats/{chat_id}/dictionary, optionally ?turn_id=...).
+     *
+     * Requires contract 3 and the advertised `pii_anonymization` capability
+     * (checked through the existing /capabilities accessor). The response
+     * chat (and turn, when scoped) must match the request; a foreign or
+     * malformed response raises ContractCompatibilityException with a
+     * generic message that never embeds dictionary values.
+     *
+     * A specified auth-scoped 404 (no dictionary snapshot, or an unknown
+     * chat or turn) surfaces as NotFoundException through sanitized error
+     * mapping: the dictionary route carries the `pii_anonymization` route
+     * feature in ContractTransport, so it is not rewritten to a contract
+     * rejection, and only a verified 404 (positive capability, contract 3,
+     * no explicit version conflict) maps to NotFoundException. No fallback
+     * or contract downgrade is attempted. Untrusted error bodies and
+     * contexts (including transport and wrong-version failures) are never
+     * surfaced: the exception class needed for a verified 404 is preserved
+     * with a fixed message and a sanitized ApiError. A missing capability,
+     * a wrong-contract response, or a 404 on a route without a known feature
+     * remains a capability or contract failure.
+     */
+    public function recoverDictionary(string $chatId, ?string $turnId = null): ChatDictionaryResponse|TurnDictionaryResponse
+    {
+        if ($chatId === '') {
+            throw new \InvalidArgumentException('Chat id must not be empty.');
+        }
+        if ($turnId !== null && $turnId === '') {
+            throw new \InvalidArgumentException('Turn id must not be empty.');
+        }
+
+        try {
+            $this->requireCapability('pii_anonymization');
+
+            $query = $turnId === null ? [] : ['turn_id' => $turnId];
+            $payload = $this->requests->payload(
+                'GET',
+                $this->requests->resolve('/atp/v3/chats/{chat_id}/dictionary', ['chat_id' => $chatId]),
+                $query,
+                null,
+                expectedStatus: 200,
+            );
+        } catch (EnvaiException $exception) {
+            throw $this->sanitizeDictionaryError($exception);
+        }
+
+        try {
+            if ($turnId === null) {
+                if (array_key_exists('turn_id', $payload) || array_key_exists('dictionary_delta', $payload)) {
+                    throw new ContractCompatibilityException('Dictionary recovery response does not match the requested chat scope.');
+                }
+                $result = ChatDictionaryResponse::fromArray($payload);
+                if ($result->chatId !== $chatId) {
+                    throw new ContractCompatibilityException('Dictionary recovery response does not match the requested chat scope.');
+                }
+
+                return $result;
+            }
+
+            if (array_key_exists('dictionary', $payload)) {
+                throw new ContractCompatibilityException('Dictionary recovery response does not match the requested turn scope.');
+            }
+            $result = TurnDictionaryResponse::fromArray($payload);
+            if ($result->chatId !== $chatId || $result->turnId !== $turnId) {
+                throw new ContractCompatibilityException('Dictionary recovery response does not match the requested chat scope.');
+            }
+
+            return $result;
+        } catch (ContractCompatibilityException $exception) {
+            throw $exception;
+        } catch (\InvalidArgumentException) {
+            throw new ContractCompatibilityException('Dictionary recovery response is malformed.');
+        }
+    }
+
+    /**
+     * Sanitizes a dictionary recovery failure: the untrusted error body and
+     * context (including transport and wrong-version failures) are dropped
+     * while the exception taxonomy needed for a verified 404 is preserved.
+     * HTTP failures are re-mapped from the status alone with a fixed
+     * message; transport, capability and contract failures keep their class
+     * with a fixed message and no previous chain.
+     */
+    private function sanitizeDictionaryError(EnvaiException $exception): EnvaiException
+    {
+        if ($exception instanceof ApiException) {
+            $status = $exception->httpStatus;
+            if ($status === 0) {
+                return new ProtocolViolationException('Dictionary recovery failed.');
+            }
+            $message = $status === 404 ? 'Dictionary not found.' : sprintf('Dictionary recovery failed with HTTP %d.', $status);
+            $type = match (true) {
+                $status === 401 => 'unauthenticated',
+                $status === 403 => 'access_denied',
+                $status === 404 => 'not_found',
+                $status === 409 => 'conflict',
+                $status === 422 => 'validation_error',
+                $status === 429 => 'too_many_requests',
+                $status >= 500 => 'server_error',
+                default => 'invalid_request',
+            };
+            $apiError = new ApiError($type, null, $message, null, null);
+            $retryAfter = $exception instanceof RateLimitException ? $exception->retryAfterSeconds : null;
+
+            return match (true) {
+                $status === 402 => new PaymentRequiredException($message, $status, $apiError),
+                $status === 401 => new AuthenticationException($message, $status, $apiError),
+                $status === 403 => new AccessDeniedException($message, $status, $apiError),
+                $status === 404 => new NotFoundException($message, $status, $apiError),
+                $status === 409 => new ConflictException($message, $status, $apiError),
+                $status === 422 => new ValidationException($message, $status, $apiError),
+                $status === 429 => new RateLimitException($message, $status, $apiError, [], $retryAfter),
+                $status >= 500 => new ServerException($message, $status, $apiError),
+                default => new ApiException($message, $status, $apiError),
+            };
+        }
+        if ($exception instanceof ContractCompatibilityException) {
+            return new ContractCompatibilityException('Dictionary recovery failed due to a contract incompatibility.');
+        }
+        if ($exception instanceof ProtocolVersionException) {
+            return new ProtocolVersionException('Dictionary recovery failed due to a protocol version mismatch.');
+        }
+        if ($exception instanceof ProtocolViolationException) {
+            return new ProtocolViolationException('Dictionary recovery response is malformed.');
+        }
+        if ($exception instanceof UnsupportedCapabilityException) {
+            return new UnsupportedCapabilityException('Server does not advertise pii_anonymization.');
+        }
+        if ($exception instanceof TransportException) {
+            return new TransportException('Dictionary transport failed.');
+        }
+
+        return new ProtocolViolationException('Dictionary recovery failed.');
     }
 
     public function startJob(string $chatId, IndependentJobRequest $request): IndependentJobReceipt
@@ -217,22 +370,53 @@ final readonly class ChatsService
     /**
      * Sends a user message and starts a turn (POST
      * /chats/{chat_id}/messages, HTTP 202).
+     *
+     * An opted-in anonymized send (`anonymize: true`) requires contract 3
+     * and a positively advertised `pii_anonymization` capability. The fleet
+     * is not homogeneous, so the capability is verified per server and per
+     * send instead of being assumed. An unprotected send
+     * (`anonymize: false`, the default) is unchanged and performs no
+     * capability lookup. Contract 2 never receives an anonymized send and
+     * is never downgraded to an unprotected send.
+     *
+     * The opt-in protection is enforced here, not only in the transport:
+     * the transport classifier can miss a path-prefixed base URL. An
+     * opted-in send therefore requires exactly HTTP 202 before the
+     * acceptance is decoded, and the typed acknowledgment must confirm
+     * literal `anonymize: true`. Any other status or acknowledgment is
+     * refused; a legacy `false` send is unchanged.
      */
     public function sendMessage(string $chatId, ChatMessageRequest $request, ?string $idempotencyKey = null): ChatMessageAccepted
     {
-        $result = $this->requests->request(
-            'POST',
-            $this->requests->resolve('/atp/v3/chats/{chat_id}/messages', ['chat_id' => $chatId]),
-            [],
-            $request->toArray(),
-            ChatMessageAccepted::class,
-            EnvelopeMode::TopLevel,
-            AuthenticationMode::Bearer,
-            RetrySafety::NeverRetry,
-            idempotencyKey: $idempotencyKey,
-        );
+        $optIn = $request->anonymize === true;
+        if ($optIn) {
+            $this->requireCapability('pii_anonymization');
+        }
+        try {
+            $result = $this->requests->request(
+                'POST',
+                $this->requests->resolve('/atp/v3/chats/{chat_id}/messages', ['chat_id' => $chatId]),
+                [],
+                $request->toArray(),
+                ChatMessageAccepted::class,
+                EnvelopeMode::TopLevel,
+                AuthenticationMode::Bearer,
+                RetrySafety::NeverRetry,
+                idempotencyKey: $idempotencyKey,
+                expectedStatus: $optIn ? 202 : null,
+            );
+        } catch (\InvalidArgumentException $exception) {
+            if ($optIn && str_contains($exception->getMessage(), '"anonymize"')) {
+                throw new ContractCompatibilityException('Anonymized message acceptance did not confirm anonymize=true.');
+            }
+            throw $exception;
+        }
 
         /** @var ChatMessageAccepted $result */
+        if ($optIn && $result->anonymize !== true) {
+            throw new ContractCompatibilityException('Anonymized message acceptance did not confirm anonymize=true.');
+        }
+
         return $result;
     }
 

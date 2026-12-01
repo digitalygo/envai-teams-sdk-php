@@ -148,6 +148,37 @@ final readonly class ClientToolRunner
         // anything touches the store or the sender.
         $verified = $this->verifier->verify($event);
 
+        return $this->executeVerified($event, $chatId, $taskId, $verified);
+    }
+
+    /**
+     * Runs one strictly scoped foreground ATP v3 tool request.
+     *
+     * The same fail-closed verification seam as `handle()` runs first:
+     * `verifyScoped()` binds the envelope chat and turn to the given
+     * expected context and requires the scoped proof with no legacy
+     * fallback. Only a scoped-verified request reaches the shared
+     * execution below, so the handler, the call store and the output
+     * submission are never touched by an unverified request.
+     *
+     * @throws ProtocolViolationException when the scoped proof cannot
+     *                                    be verified; the handler is
+     *                                    never invoked and nothing is
+     *                                    submitted.
+     */
+    public function handleScoped(AgentToolRequestEvent $event, string $chatId, string $turnId): ToolRunResult
+    {
+        $this->options->cancellationToken?->throwIfCancelled();
+
+        // BINDING step 1: strict scoped verification is fail-closed and
+        // happens before anything touches the store or the sender.
+        $verified = $this->verifier->verifyScoped($event, $chatId, $turnId);
+
+        return $this->executeVerified($event, $chatId, null, $verified);
+    }
+
+    private function executeVerified(AgentToolRequestEvent $event, string $chatId, ?string $taskId, VerifiedToolRequest $verified): ToolRunResult
+    {
         $identity = new ToolCallIdentity(
             chatId: $chatId,
             callId: $verified->callId,

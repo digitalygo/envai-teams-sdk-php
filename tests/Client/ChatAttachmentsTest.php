@@ -69,7 +69,7 @@ final class ChatAttachmentsTest extends TestCase
     public function test_message_requires_capability_key_and_matching_acknowledgment(): void
     {
         $request = new ChatMessageRequest('Read', ['a']);
-        self::assertSame(['message' => 'Read', 'attachment_ids' => ['a']], $request->toArray());
+        self::assertSame(['message' => 'Read', 'anonymize' => false, 'attachment_ids' => ['a']], $request->toArray());
         foreach ([false, true] as $feature) {
             $transport = new FakeTransport;
             $client = $this->client($transport, $feature ? ['chat_attachments' => true, 'chat_attachment_originals' => true] : []);
