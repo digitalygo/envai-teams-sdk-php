@@ -649,4 +649,87 @@ final class AnonymizationEventDecoderTest extends TestCase
             self::assertInstanceOf(ProtocolViolationEvent::class, $event, $type.' protected null envelope');
         }
     }
+
+    public function test_dictionary_delta_requires_wire_object_raw(): void
+    {
+        $secret = 'alice@example.test';
+        $turn = 'cmpl_01j5abcdefghjkmnpqrstvwxyz';
+        $object = '{"v":3,"id":"evt_01j5abcdefghjkmnpqrstvwxyz","seq":1,"ts":"2026-08-17T14:00:00Z","chat_id":"cht_01j5abcdefghjkmnpqrstvwxyz","turn_id":"'.$turn.'","agent":null,"type":"turn.dictionary.delta","data":{"turn_id":"'.$turn.'","dictionary_delta":{},"dictionary_revision":0}}';
+        $array = '{"v":3,"id":"evt_01j5abcdefghjkmnpqrstvwxyz","seq":1,"ts":"2026-08-17T14:00:00Z","chat_id":"cht_01j5abcdefghjkmnpqrstvwxyz","turn_id":"'.$turn.'","agent":null,"type":"turn.dictionary.delta","data":{"turn_id":"'.$turn.'","dictionary_delta":[],"dictionary_revision":0,"note":"'.$secret.'"}}';
+        $null = '{"v":3,"id":"evt_01j5abcdefghjkmnpqrstvwxyz","seq":1,"ts":"2026-08-17T14:00:00Z","chat_id":"cht_01j5abcdefghjkmnpqrstvwxyz","turn_id":"'.$turn.'","agent":null,"type":"turn.dictionary.delta","data":{"turn_id":"'.$turn.'","dictionary_delta":null,"dictionary_revision":0}}';
+        $list = '{"v":3,"id":"evt_01j5abcdefghjkmnpqrstvwxyz","seq":1,"ts":"2026-08-17T14:00:00Z","chat_id":"cht_01j5abcdefghjkmnpqrstvwxyz","turn_id":"'.$turn.'","agent":null,"type":"turn.dictionary.delta","data":{"turn_id":"'.$turn.'","dictionary_delta":["'.$secret.'"],"dictionary_revision":0}}';
+
+        $event = $this->decoder->decode($object);
+        self::assertInstanceOf(TurnDictionaryDeltaEvent::class, $event);
+        self::assertSame([], $event->dictionaryDelta);
+        self::assertSame(0, $event->dictionaryRevision);
+
+        foreach (['wire array' => $array, 'wire null' => $null, 'wire list' => $list] as $name => $raw) {
+            $event = $this->decoder->decode($raw);
+            self::assertInstanceOf(ProtocolViolationEvent::class, $event, $name);
+            self::assertSame([ProtocolViolationEvent::REDACTED_DIAGNOSTIC], $event->violations, $name);
+            self::assertSame([], $event->data, $name);
+            self::assertSame([], $event->raw(), $name);
+            self::assertSame([], $event->envelope->raw, $name);
+            self::assertSame([], $event->envelope->extra, $name);
+            self::assertNull($event->envelope->agent, $name);
+            foreach ($event->violations as $violation) {
+                self::assertStringNotContainsString($secret, $violation, $name);
+            }
+        }
+    }
+
+    public function test_terminal_dictionary_requires_wire_object_raw(): void
+    {
+        $secret = 'alice@example.test';
+        $turn = 'cmpl_01j5abcdefghjkmnpqrstvwxyz';
+        $usage = '{"input_tokens":120,"output_tokens":450,"cost_usd":0.42,"duration_ms":8123,"sprite_ms":0}';
+        $makeTerminal = static function (string $type, string $extraData, string $turn, string $usage): string {
+            $base = match ($type) {
+                'turn.completed' => '"turn_id":"'.$turn.'","usage":'.$usage.',"cost":0.42,"chat_usage":'.$usage.',"chat_cost":0.42,"finish_reason":"completed"',
+                'turn.cancelled' => '"turn_id":"'.$turn.'","reason":"user_cancelled","usage":'.$usage.',"cost":0.42,"chat_usage":'.$usage.',"chat_cost":0.42',
+                default => '"turn_id":"'.$turn.'","code":"provider_error","message":"Il provider non risponde","usage":'.$usage.',"cost":0.42,"chat_usage":'.$usage.',"chat_cost":0.42',
+            };
+
+            return '{"v":3,"id":"evt_01j5abcdefghjkmnpqrstvwxyz","seq":1,"ts":"2026-08-17T14:00:00Z","chat_id":"cht_01j5abcdefghjkmnpqrstvwxyz","turn_id":"'.$turn.'","agent":null,"type":"'.$type.'","data":{'.$base.$extraData.'}}';
+        };
+
+        foreach (['turn.completed', 'turn.cancelled', 'turn.failed'] as $type) {
+            $event = $this->decoder->decode($makeTerminal($type, ',"anonymize":true,"dictionary_revision":1,"dictionary_delta":{}', $turn, $usage));
+            self::assertNotInstanceOf(ProtocolViolationEvent::class, $event, $type.' wire object');
+            self::assertTrue($event->anonymize, $type);
+            self::assertSame([], $event->dictionaryDelta, $type);
+
+            $event = $this->decoder->decode($makeTerminal($type, '', $turn, $usage));
+            self::assertNotInstanceOf(ProtocolViolationEvent::class, $event, $type.' absent');
+            self::assertNull($event->dictionaryDelta, $type.' absent');
+
+            foreach (['wire array' => ',"dictionary_delta":[]', 'wire null' => ',"dictionary_delta":null', 'wire list' => ',"dictionary_delta":["'.$secret.'"]'] as $name => $extra) {
+                $event = $this->decoder->decode($makeTerminal($type, $extra, $turn, $usage));
+                self::assertInstanceOf(ProtocolViolationEvent::class, $event, $type.' '.$name);
+                self::assertSame([ProtocolViolationEvent::REDACTED_DIAGNOSTIC], $event->violations, $type.' '.$name);
+                self::assertSame([], $event->data, $type.' '.$name);
+                self::assertSame([], $event->raw(), $type.' '.$name);
+                foreach ($event->violations as $violation) {
+                    self::assertStringNotContainsString($secret, $violation, $type.' '.$name);
+                }
+            }
+        }
+    }
+
+    public function test_legacy_non_dictionary_empty_containers_still_decode(): void
+    {
+        $unknown = $this->decoder->decode('{"v":3,"id":"evt_01j5abcdefghjkmnpqrstvwxyz","seq":1,"ts":"2026-08-17T14:00:00Z","chat_id":"cht_01j5abcdefghjkmnpqrstvwxyz","turn_id":"cmpl_01j5abcdefghjkmnpqrstvwxyz","agent":null,"type":"custom.future.event","data":{"note":"kept","empty_list":[]}}');
+        self::assertNotInstanceOf(ProtocolViolationEvent::class, $unknown);
+        self::assertSame('custom.future.event', $unknown->envelope->type);
+
+        $ping = $this->decoder->decode('{"v":3,"id":"evt_01j5abcdefghjkmnpqrstvwxyz","seq":0,"ts":"2026-08-17T14:00:00Z","chat_id":"cht_01j5abcdefghjkmnpqrstvwxyz","turn_id":null,"agent":null,"type":"ping","data":[]}');
+        self::assertSame('ping', $ping->envelope->type);
+        self::assertNotInstanceOf(ProtocolViolationEvent::class, $ping);
+
+        $wire = Fixtures::sample('turn.completed');
+        $event = $this->decoder->decode($this->json($wire));
+        self::assertInstanceOf(TurnCompletedEvent::class, $event);
+        self::assertNull($event->dictionaryDelta);
+    }
 }

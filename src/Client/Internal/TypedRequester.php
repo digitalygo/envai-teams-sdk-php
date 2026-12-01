@@ -178,7 +178,21 @@ final readonly class TypedRequester
      * not a single-resource envelope, for example the Laravel paginator
      * wire shape of the completions listing.
      *
+     * Status-first: an expected status is validated inside execute()
+     * before any body is parsed. The narrow opt-in `$objectFields`
+     * allowlist preserves the wire `object vs array` distinction for the
+     * named top-level fields only: the body is decoded once as a
+     * `stdClass` tree, a present listed field must be a JSON object
+     * (`{}`), not a JSON array (`[]`), and only then is the tree
+     * converted to the associative shape (single decode, shape check
+     * before associative conversion, no double decode). Wire `{}`
+     * still decodes to `[]` at the DTO level; wire `[]` is a protocol
+     * violation. Callers that do not opt in keep the legacy associative
+     * decode, so unrelated payload consumers are unchanged and no other
+     * field gains a parser-wide shape check.
+     *
      * @param  array<string, mixed>  $query
+     * @param  list<string>  $objectFields
      * @return array<string, mixed>
      */
     public function payload(
@@ -189,14 +203,42 @@ final readonly class TypedRequester
         AuthenticationMode $auth = AuthenticationMode::Bearer,
         RetrySafety $retry = RetrySafety::Safe,
         ?int $expectedStatus = null,
+        array $objectFields = [],
     ): array {
         $response = $this->execute($this->build($method, $this->uris->api($path, $query), $body, $auth, $retry), $expectedStatus);
 
+        if ($objectFields === []) {
+            try {
+                $decoded = json_decode((string) $response->body, true, 512, JSON_THROW_ON_ERROR);
+            } catch (\JsonException $e) {
+                throw new ProtocolViolationException('Malformed JSON in the response body.', previous: $e);
+            }
+
+            if (! is_array($decoded)) {
+                throw new ProtocolViolationException('Expected a JSON object response body.');
+            }
+
+            return self::stringKeyed($decoded);
+        }
+
         try {
-            $decoded = json_decode((string) $response->body, true, 512, JSON_THROW_ON_ERROR);
+            $tree = json_decode((string) $response->body, false, 512, JSON_THROW_ON_ERROR);
         } catch (\JsonException $e) {
             throw new ProtocolViolationException('Malformed JSON in the response body.', previous: $e);
         }
+
+        if (! $tree instanceof \stdClass) {
+            throw new ProtocolViolationException('Expected a JSON object response body.');
+        }
+
+        $fields = get_object_vars($tree);
+        foreach ($objectFields as $key) {
+            if (array_key_exists($key, $fields) && ! $fields[$key] instanceof \stdClass) {
+                throw new ProtocolViolationException(sprintf('Payload field "%s" must be a JSON object.', $key));
+            }
+        }
+
+        $decoded = self::assoc($tree);
 
         if (! is_array($decoded)) {
             throw new ProtocolViolationException('Expected a JSON object response body.');
@@ -383,5 +425,36 @@ final readonly class TypedRequester
         }
 
         return $result;
+    }
+
+    /**
+     * Converts the decoded JSON object tree to the associative shape
+     * json_decode(..., true) produces, so the allowlisted payload
+     * path keeps the same return shape as the legacy associative
+     * decode without decoding the body twice.
+     */
+    private static function assoc(mixed $value): mixed
+    {
+        if ($value instanceof \stdClass) {
+            $result = [];
+
+            foreach (get_object_vars($value) as $key => $item) {
+                $result[$key] = self::assoc($item);
+            }
+
+            return $result;
+        }
+
+        if (is_array($value)) {
+            $items = [];
+
+            foreach ($value as $item) {
+                $items[] = self::assoc($item);
+            }
+
+            return $items;
+        }
+
+        return $value;
     }
 }

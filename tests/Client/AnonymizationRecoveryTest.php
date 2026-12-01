@@ -68,6 +68,28 @@ final class AnonymizationRecoveryTest extends TestCase
         $transport->queueResponse(new HttpResponse(200, [], json_encode($payload)));
     }
 
+    /**
+     * The simple turn reified with the contract-valid self::TURN id: the
+     * shared Fixtures::TURN_ID (`stuvwxyz`) is not a valid ATP v3 ULID
+     * (it contains `u` and is 27 chars), so a protected send must use a
+     * valid id while the legacy false path keeps the fixture id.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function validTurnEnvelopes(): array
+    {
+        return array_map(static function (array $envelope): array {
+            if (array_key_exists('turn_id', $envelope) && $envelope['turn_id'] !== null) {
+                $envelope['turn_id'] = self::TURN;
+            }
+            if (is_array($envelope['data'] ?? null) && array_key_exists('turn_id', $envelope['data'])) {
+                $envelope['data']['turn_id'] = self::TURN;
+            }
+
+            return $envelope;
+        }, Fixtures::simpleTurn());
+    }
+
     /** Canonical gateway Error envelope for a specified auth-scoped 404. */
     private function gatewayNotFound(): HttpResponse
     {
@@ -121,7 +143,7 @@ final class AnonymizationRecoveryTest extends TestCase
     {
         $transport = new FakeTransport;
         $client = $this->client($transport);
-        $this->queueDictionary($transport, ['chat_id' => 'cht_01j5abcdefghjkmnpqrstuvwxyA', 'dictionary' => [], 'dictionary_revision' => 1]);
+        $this->queueDictionary($transport, ['chat_id' => 'cht_01j5abcdefghjkmnpqrstuvwxyA', 'dictionary' => new \stdClass, 'dictionary_revision' => 1]);
         try {
             $client->chats()->recoverDictionary(self::CHAT);
             self::fail('Foreign chat was accepted.');
@@ -131,7 +153,7 @@ final class AnonymizationRecoveryTest extends TestCase
 
         $transport = new FakeTransport;
         $client = $this->client($transport);
-        $this->queueDictionary($transport, ['chat_id' => self::CHAT, 'turn_id' => 'cmpl_01j5abcdefghjkmnpqrstuvwxyA', 'dictionary_delta' => [], 'dictionary_revision' => 1]);
+        $this->queueDictionary($transport, ['chat_id' => self::CHAT, 'turn_id' => 'cmpl_01j5abcdefghjkmnpqrstuvwxyA', 'dictionary_delta' => new \stdClass, 'dictionary_revision' => 1]);
         try {
             $client->chats()->recoverDictionary(self::CHAT, self::TURN);
             self::fail('Foreign turn was accepted.');
@@ -144,10 +166,10 @@ final class AnonymizationRecoveryTest extends TestCase
     {
         $cases = [
             'missing dictionary' => [[], ['chat_id' => self::CHAT, 'dictionary_revision' => 1]],
-            'revision zero' => [[], ['chat_id' => self::CHAT, 'dictionary' => [], 'dictionary_revision' => 0]],
+            'revision zero' => [[], ['chat_id' => self::CHAT, 'dictionary' => new \stdClass, 'dictionary_revision' => 0]],
             'bad dictionary key' => [[], ['chat_id' => self::CHAT, 'dictionary' => ['bad' => 'alice@example.test'], 'dictionary_revision' => 1]],
-            'chat response with turn' => [[], ['chat_id' => self::CHAT, 'turn_id' => self::TURN, 'dictionary' => [], 'dictionary_revision' => 1]],
-            'turn response with dictionary' => [[self::TURN], ['chat_id' => self::CHAT, 'turn_id' => self::TURN, 'dictionary' => [], 'dictionary_delta' => [], 'dictionary_revision' => 1]],
+            'chat response with turn' => [[], ['chat_id' => self::CHAT, 'turn_id' => self::TURN, 'dictionary' => new \stdClass, 'dictionary_revision' => 1]],
+            'turn response with dictionary' => [[self::TURN], ['chat_id' => self::CHAT, 'turn_id' => self::TURN, 'dictionary' => new \stdClass, 'dictionary_delta' => new \stdClass, 'dictionary_revision' => 1]],
             'turn missing delta' => [[self::TURN], ['chat_id' => self::CHAT, 'turn_id' => self::TURN, 'dictionary_revision' => 1]],
         ];
         foreach ($cases as $name => [$args, $payload]) {
@@ -337,15 +359,16 @@ final class AnonymizationRecoveryTest extends TestCase
 
         $transport = new FakeTransport;
         $client = $this->client($transport);
-        $this->queueDictionary($transport, ['chat_id' => self::CHAT, 'dictionary' => [], 'dictionary_revision' => 1]);
+        $this->queueDictionary($transport, ['chat_id' => self::CHAT, 'dictionary' => new \stdClass, 'dictionary_revision' => 1]);
 
         $result = $client->chats()->recoverDictionary(self::CHAT);
         self::assertInstanceOf(ChatDictionaryResponse::class, $result);
+        self::assertSame([], $result->dictionary);
 
         // Fresh client for ChatRuntime scope (capabilities consumed again).
         $transport = new FakeTransport;
         $client = $this->client($transport);
-        $this->queueDictionary($transport, ['chat_id' => self::CHAT, 'turn_id' => self::TURN, 'dictionary_delta' => [], 'dictionary_revision' => 1]);
+        $this->queueDictionary($transport, ['chat_id' => self::CHAT, 'turn_id' => self::TURN, 'dictionary_delta' => new \stdClass, 'dictionary_revision' => 1]);
 
         $result = $client->chat(self::WORKSPACE, self::CHAT)->recoverDictionary(self::TURN);
         self::assertInstanceOf(TurnDictionaryResponse::class, $result);
@@ -464,9 +487,9 @@ final class AnonymizationRecoveryTest extends TestCase
     {
         foreach (['sendAndStream', 'sendAndWait'] as $method) {
             $transport = new FakeTransport;
-            $transport->connection = FakeEventStreamConnection::fromEnvelopes([Fixtures::ping(), ...Fixtures::simpleTurn()]);
+            $transport->connection = FakeEventStreamConnection::fromEnvelopes([Fixtures::ping(), ...self::validTurnEnvelopes()]);
             $transport->queueResponse($this->capabilities());
-            $transport->queueResponse(new HttpResponse(202, [], json_encode(['status' => 'accepted', 'turn_id' => Fixtures::TURN_ID, 'anonymize' => true])));
+            $transport->queueResponse(new HttpResponse(202, [], json_encode(['status' => 'accepted', 'turn_id' => self::TURN, 'anonymize' => true])));
             $client = new EnvaiClient(new EnvaiConfig(baseUrl: 'https://envai.example', apiKey: new SensitiveString('synthetic')), $transport);
 
             $result = $client->chat(self::WORKSPACE, self::CHAT)->$method('hi', anonymize: true);
@@ -648,9 +671,9 @@ final class AnonymizationRecoveryTest extends TestCase
         foreach (['sendAndStream', 'sendAndWait'] as $method) {
             foreach ([false, true] as $withMissingAck) {
                 $transport = new FakeTransport;
-                $transport->connection = FakeEventStreamConnection::fromEnvelopes([Fixtures::ping(), ...Fixtures::simpleTurn()]);
+                $transport->connection = FakeEventStreamConnection::fromEnvelopes([Fixtures::ping(), ...self::validTurnEnvelopes()]);
                 $transport->queueResponse($this->capabilities());
-                $ack = ['status' => 'accepted', 'turn_id' => Fixtures::TURN_ID];
+                $ack = ['status' => 'accepted', 'turn_id' => self::TURN];
                 if (! $withMissingAck) {
                     $ack['anonymize'] = true;
                 }
@@ -1107,5 +1130,161 @@ final class AnonymizationRecoveryTest extends TestCase
         } catch (ServerException $e) {
             self::assertSame('plain '.self::SENTINEL.' body', $e->apiError->details);
         }
+    }
+
+    public function test_send_message_opt_in_rejects_invalid_status_and_turn_id_on_both_routes_without_leaking(): void
+    {
+        $secret = 'alice@example.test';
+        $cases = [
+            'status pending' => [['status' => 'pending', 'turn_id' => self::TURN, 'anonymize' => true], 'Anonymized message acceptance did not confirm status=accepted.'],
+            'status uppercase' => [['status' => 'ACCEPTED', 'turn_id' => self::TURN, 'anonymize' => true], 'Anonymized message acceptance did not confirm status=accepted.'],
+            'status trailing space' => [['status' => 'accepted ', 'turn_id' => self::TURN, 'anonymize' => true], 'Anonymized message acceptance did not confirm status=accepted.'],
+            'status secret' => [['status' => $secret, 'turn_id' => self::TURN, 'anonymize' => true], 'Anonymized message acceptance did not confirm status=accepted.'],
+            'status int' => [['status' => 42, 'turn_id' => self::TURN, 'anonymize' => true], 'Anonymized message acceptance is malformed.'],
+            'status null' => [['status' => null, 'turn_id' => self::TURN, 'anonymize' => true], 'Anonymized message acceptance is malformed.'],
+            'status array' => [['status' => ['accepted'], 'turn_id' => self::TURN, 'anonymize' => true], 'Anonymized message acceptance is malformed.'],
+            'status missing' => [['turn_id' => self::TURN, 'anonymize' => true], 'Anonymized message acceptance is malformed.'],
+            'turn uppercase prefix' => [['status' => 'accepted', 'turn_id' => 'CMPL_01j5abcdefghjkmnpqrstvwxyz', 'anonymize' => true], 'Anonymized message acceptance did not confirm a valid turn id.'],
+            'turn trailing newline' => [['status' => 'accepted', 'turn_id' => self::TURN."\n", 'anonymize' => true], 'Anonymized message acceptance did not confirm a valid turn id.'],
+            'turn too short' => [['status' => 'accepted', 'turn_id' => 'cmpl_01j5abcdefghjkmnpqrstvwxy', 'anonymize' => true], 'Anonymized message acceptance did not confirm a valid turn id.'],
+            'turn too long' => [['status' => 'accepted', 'turn_id' => self::TURN.'1', 'anonymize' => true], 'Anonymized message acceptance did not confirm a valid turn id.'],
+            'turn first char 8' => [['status' => 'accepted', 'turn_id' => 'cmpl_81j5abcdefghjkmnpqrstvwxyz', 'anonymize' => true], 'Anonymized message acceptance did not confirm a valid turn id.'],
+            'turn forbidden u' => [['status' => 'accepted', 'turn_id' => 'cmpl_01j5abcdefghjkmnpqrstuvwxyz', 'anonymize' => true], 'Anonymized message acceptance did not confirm a valid turn id.'],
+            'turn secret' => [['status' => 'accepted', 'turn_id' => 'cmpl_'.$secret, 'anonymize' => true], 'Anonymized message acceptance did not confirm a valid turn id.'],
+            'turn int' => [['status' => 'accepted', 'turn_id' => 42, 'anonymize' => true], 'Anonymized message acceptance is malformed.'],
+            'turn null' => [['status' => 'accepted', 'turn_id' => null, 'anonymize' => true], 'Anonymized message acceptance is malformed.'],
+            'turn array' => [['status' => 'accepted', 'turn_id' => [self::TURN], 'anonymize' => true], 'Anonymized message acceptance is malformed.'],
+            'turn missing' => [['status' => 'accepted', 'anonymize' => true], 'Anonymized message acceptance is malformed.'],
+            'attachment string' => [['status' => 'accepted', 'turn_id' => self::TURN, 'anonymize' => true, 'attachment_ids' => $secret], 'Anonymized message acceptance is malformed.'],
+            'attachment non-string entry' => [['status' => 'accepted', 'turn_id' => self::TURN, 'anonymize' => true, 'attachment_ids' => [42]], 'Anonymized message acceptance is malformed.'],
+        ];
+        foreach ($cases as $name => [$ack, $expectedMessage]) {
+            foreach (['direct' => false, 'prefixed' => true] as $route => $prefixed) {
+                $transport = new FakeTransport;
+                $client = $prefixed ? $this->prefixedClient($transport) : $this->client($transport);
+                $transport->queueResponse(new HttpResponse(202, [], (string) json_encode($ack)));
+                try {
+                    $client->chats()->sendMessage(self::CHAT, new ChatMessageRequest('hi', anonymize: true));
+                    self::fail('Invalid opt-in acceptance was accepted: '.$name.' / '.$route);
+                } catch (ContractCompatibilityException $e) {
+                    self::assertSame($expectedMessage, $e->getMessage(), $name.' / '.$route);
+                    self::assertStringNotContainsString($secret, $e->getMessage(), $name.' / '.$route);
+                    self::assertStringNotContainsString($secret, (string) json_encode($e->context()), $name.' / '.$route);
+                    self::assertNull($e->getPrevious(), $name.' / '.$route);
+                    if ($e instanceof ApiException) {
+                        self::assertNull($e->apiError, $name.' / '.$route);
+                    }
+                }
+                self::assertCount(2, $transport->requests, $name.' / '.$route);
+                self::assertSame('POST', $transport->requests[1]->method, $name.' / '.$route);
+            }
+        }
+    }
+
+    public function test_send_message_legacy_false_keeps_status_and_turn_id_shape(): void
+    {
+        foreach ([null, false] as $given) {
+            foreach ([['status' => 'pending', 'turn_id' => 'bad-turn'], ['status' => 'accepted', 'turn_id' => 'CMPL_01j5abcdefghjkmnpqrstvwxyz']] as $ack) {
+                $transport = new FakeTransport;
+                $client = $this->client($transport);
+                $transport->queueResponse(new HttpResponse(202, [], (string) json_encode($ack)));
+                $request = $given === null ? new ChatMessageRequest('hi') : new ChatMessageRequest('hi', anonymize: false);
+                $accepted = $client->chats()->sendMessage(self::CHAT, $request);
+                self::assertSame($ack['status'], $accepted->status);
+                self::assertSame($ack['turn_id'], $accepted->turnId);
+                self::assertNull($accepted->anonymize);
+            }
+        }
+
+        $transport = new FakeTransport;
+        $client = $this->client($transport);
+        $transport->queueResponse(new HttpResponse(202, [], (string) json_encode(['status' => 42, 'turn_id' => self::TURN])));
+        try {
+            $client->chats()->sendMessage(self::CHAT, new ChatMessageRequest('hi', anonymize: false));
+            self::fail('Legacy non-string status was accepted.');
+        } catch (\InvalidArgumentException $e) {
+            self::assertNotInstanceOf(ContractCompatibilityException::class, $e);
+        }
+    }
+
+    public function test_stream_and_wait_never_use_bad_turn_id(): void
+    {
+        $secret = 'alice@example.test';
+        foreach (['sendAndStream', 'sendAndWait'] as $method) {
+            $transport = new FakeTransport;
+            $transport->connection = FakeEventStreamConnection::fromEnvelopes([Fixtures::ping(), ...self::validTurnEnvelopes()]);
+            $transport->queueResponse($this->capabilities());
+            $transport->queueResponse(new HttpResponse(202, [], (string) json_encode(['status' => 'accepted', 'turn_id' => 'cmpl_'.$secret, 'anonymize' => true])));
+            $client = new EnvaiClient(new EnvaiConfig(baseUrl: 'https://envai.example', apiKey: new SensitiveString('synthetic')), $transport);
+            try {
+                $result = $client->chat(self::WORKSPACE, self::CHAT)->$method('hi', anonymize: true);
+                if ($result instanceof \Generator) {
+                    iterator_to_array($result);
+                }
+                self::fail('Bad turn id was used: '.$method);
+            } catch (ContractCompatibilityException $e) {
+                self::assertSame('Anonymized message acceptance did not confirm a valid turn id.', $e->getMessage(), $method);
+                self::assertStringNotContainsString($secret, $e->getMessage(), $method);
+                self::assertNull($e->getPrevious(), $method);
+            }
+            $posts = array_filter($transport->requests, static fn ($request): bool => $request->method === 'POST');
+            self::assertCount(1, $posts, $method);
+            self::assertTrue($transport->connection->isClosed(), $method);
+        }
+    }
+
+    public function test_recover_dictionary_requires_wire_object_for_empty_dictionary_raw(): void
+    {
+        $secret = 'alice@example.test';
+        $chatOk = '{"chat_id":"'.self::CHAT.'","dictionary":{},"dictionary_revision":1}';
+        $chatArray = '{"chat_id":"'.self::CHAT.'","dictionary":[],"dictionary_revision":1,"note":"'.$secret.'"}';
+        $chatNull = '{"chat_id":"'.self::CHAT.'","dictionary":null,"dictionary_revision":1}';
+        $chatList = '{"chat_id":"'.self::CHAT.'","dictionary":["'.$secret.'"],"dictionary_revision":1}';
+        $chatExtraList = '{"chat_id":"'.self::CHAT.'","dictionary":{},"dictionary_revision":1,"future_list":[]}';
+        $turnOk = '{"chat_id":"'.self::CHAT.'","turn_id":"'.self::TURN.'","dictionary_delta":{},"dictionary_revision":1}';
+        $turnArray = '{"chat_id":"'.self::CHAT.'","turn_id":"'.self::TURN.'","dictionary_delta":[],"dictionary_revision":1,"note":"'.$secret.'"}';
+        $turnNull = '{"chat_id":"'.self::CHAT.'","turn_id":"'.self::TURN.'","dictionary_delta":null,"dictionary_revision":1}';
+
+        $transport = new FakeTransport;
+        $client = $this->client($transport);
+        $transport->queueResponse(new HttpResponse(200, [], $chatOk));
+        $result = $client->chats()->recoverDictionary(self::CHAT);
+        self::assertSame([], $result->dictionary);
+
+        $transport = new FakeTransport;
+        $client = $this->client($transport);
+        $transport->queueResponse(new HttpResponse(200, [], $turnOk));
+        $result = $client->chats()->recoverDictionary(self::CHAT, self::TURN);
+        self::assertSame([], $result->dictionaryDelta);
+
+        $cases = [
+            'chat wire array' => [$chatArray, null, 'Dictionary recovery response is malformed.'],
+            'chat wire null' => [$chatNull, null, 'Dictionary recovery response is malformed.'],
+            'chat wire list' => [$chatList, null, 'Dictionary recovery response is malformed.'],
+            'turn wire array' => [$turnArray, self::TURN, 'Dictionary recovery response is malformed.'],
+            'turn wire null' => [$turnNull, self::TURN, 'Dictionary recovery response is malformed.'],
+        ];
+        foreach ($cases as $name => [$raw, $turnId, $expectedMessage]) {
+            $transport = new FakeTransport;
+            $client = $this->client($transport);
+            $transport->queueResponse(new HttpResponse(200, [], $raw));
+            try {
+                $client->chats()->recoverDictionary(self::CHAT, $turnId);
+                self::fail('Wire array/null dictionary was accepted: '.$name);
+            } catch (ProtocolViolationException $e) {
+                self::assertSame($expectedMessage, $e->getMessage(), $name);
+                self::assertStringNotContainsString($secret, $e->getMessage(), $name);
+                self::assertStringNotContainsString($secret, (string) json_encode($e->context()), $name);
+                self::assertNull($e->getPrevious(), $name);
+            }
+            self::assertCount(2, $transport->requests, $name);
+        }
+
+        $transport = new FakeTransport;
+        $client = $this->client($transport);
+        $transport->queueResponse(new HttpResponse(200, [], $chatExtraList));
+        $result = $client->chats()->recoverDictionary(self::CHAT);
+        self::assertSame([], $result->dictionary);
+        self::assertSame([], $result->extra['future_list'] ?? null);
     }
 }

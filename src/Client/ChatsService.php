@@ -76,6 +76,15 @@ use Digitalygo\Envai\Models\System\Capabilities;
  */
 final readonly class ChatsService
 {
+    /**
+     * Exact ATP v3 turn id shape for the opt-in acceptance: `^cmpl_[0-7][0-9a-hjkmnp-tv-zA-HJKMNP-TV-Z]{25}$`
+     * from Teams commit 6b5c4f7 packages/contracts/openapi.yaml ChatMessageAccepted, with strict `/D`
+     * end anchoring and a case-sensitive `cmpl_` prefix. No existing helper is semantically identical
+     * (ReportQuery allows case-insensitive prefixes, ToolRequestVerifier allows arbitrary suffixes),
+     * so the literal contract pattern is kept here.
+     */
+    private const TURN_ID_PATTERN = '/^cmpl_[0-7][0-9a-hjkmnp-tv-zA-HJKMNP-TV-Z]{25}$/D';
+
     private TypedRequester $requests;
 
     public function __construct(
@@ -155,6 +164,7 @@ final readonly class ChatsService
                 $query,
                 null,
                 expectedStatus: 200,
+                objectFields: ['dictionary', 'dictionary_delta'],
             );
         } catch (EnvaiException $exception) {
             throw $this->sanitizeDictionaryError($exception);
@@ -383,8 +393,14 @@ final readonly class ChatsService
      * the transport classifier can miss a path-prefixed base URL. An
      * opted-in send therefore requires exactly HTTP 202 before the
      * acceptance is decoded, and the typed acknowledgment must confirm
-     * literal `anonymize: true`. Any other status or acknowledgment is
-     * refused; a legacy `false` send is unchanged.
+     * literal `anonymize: true`, exact `status: accepted` and the ATP v3
+     * `cmpl_` ULID `turn_id`. Any other status or acknowledgment is
+     * refused; a legacy `false` send is unchanged. The gate lives here
+     * (not only in the transport) so direct and path-prefixed base URLs
+     * share it; correctly typed but wrong `status`/`turn_id` values keep
+     * their precise diagnostics, while malformed types, missing fields
+     * and codec errors normalize to a fixed diagnostic without values
+     * or a previous chain.
      */
     public function sendMessage(string $chatId, ChatMessageRequest $request, ?string $idempotencyKey = null): ChatMessageAccepted
     {
@@ -406,15 +422,34 @@ final readonly class ChatsService
                 expectedStatus: $optIn ? 202 : null,
             );
         } catch (\InvalidArgumentException $exception) {
-            if ($optIn && str_contains($exception->getMessage(), '"anonymize"')) {
-                throw new ContractCompatibilityException('Anonymized message acceptance did not confirm anonymize=true.');
+            if ($optIn && str_contains($exception->getMessage(), 'ChatMessageAccepted')) {
+                if (str_contains($exception->getMessage(), '"anonymize"')) {
+                    throw new ContractCompatibilityException('Anonymized message acceptance did not confirm anonymize=true.');
+                }
+                throw new ContractCompatibilityException('Anonymized message acceptance is malformed.');
+            }
+            throw $exception;
+        } catch (ProtocolViolationException $exception) {
+            if ($optIn) {
+                if (str_contains($exception->getMessage(), 'anonymize=true')) {
+                    throw new ContractCompatibilityException('Anonymized message acceptance did not confirm anonymize=true.');
+                }
+                throw new ContractCompatibilityException('Anonymized message acceptance is malformed.');
             }
             throw $exception;
         }
 
         /** @var ChatMessageAccepted $result */
-        if ($optIn && $result->anonymize !== true) {
-            throw new ContractCompatibilityException('Anonymized message acceptance did not confirm anonymize=true.');
+        if ($optIn) {
+            if ($result->anonymize !== true) {
+                throw new ContractCompatibilityException('Anonymized message acceptance did not confirm anonymize=true.');
+            }
+            if ($result->status !== 'accepted') {
+                throw new ContractCompatibilityException('Anonymized message acceptance did not confirm status=accepted.');
+            }
+            if (preg_match(self::TURN_ID_PATTERN, $result->turnId) !== 1) {
+                throw new ContractCompatibilityException('Anonymized message acceptance did not confirm a valid turn id.');
+            }
         }
 
         return $result;

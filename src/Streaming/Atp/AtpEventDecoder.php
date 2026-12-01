@@ -143,13 +143,13 @@ final class AtpEventDecoder
             'task.started', 'task.completed', 'task.failed', 'task.cancelled' => $this->decodeTaskLifecycle($envelope, $data),
             'chat.delivery.queued', 'chat.delivery.delivered' => $this->decodeDelivery($envelope, $data),
             'turn.started' => $this->decodeTurnStarted($envelope, $data),
-            'turn.completed' => $this->decodeTurnCompleted($envelope, $data),
-            'turn.cancelled' => $this->decodeTurnCancelled($envelope, $data),
-            'turn.failed' => $this->decodeTurnFailed($envelope, $data),
+            'turn.completed' => $this->decodeTurnCompleted($envelope, $data, $treeData),
+            'turn.cancelled' => $this->decodeTurnCancelled($envelope, $data, $treeData),
+            'turn.failed' => $this->decodeTurnFailed($envelope, $data, $treeData),
             'turn.steered' => $this->decodeTurnSteered($envelope, $data),
             'turn.anonymization.started' => $this->decodeTurnAnonymizationStarted($envelope, $data),
             'turn.anonymization.finished' => $this->decodeTurnAnonymizationFinished($envelope, $data),
-            'turn.dictionary.delta' => $this->decodeTurnDictionaryDelta($envelope, $data),
+            'turn.dictionary.delta' => $this->decodeTurnDictionaryDelta($envelope, $data, $treeData),
             'agent.started' => $this->decodeAgentStarted($envelope, $data),
             'agent.plan' => $this->decodeAgentPlan($envelope, $data),
             'agent.text.delta' => $this->decodeAgentTextDelta($envelope, $data),
@@ -485,7 +485,7 @@ final class AtpEventDecoder
     /**
      * @param  array<string, mixed>  $data
      */
-    private function decodeTurnCompleted(EventEnvelope $envelope, array $data): AtpEvent
+    private function decodeTurnCompleted(EventEnvelope $envelope, array $data, \stdClass $treeData): AtpEvent
     {
         $violations = [];
         $turnId = Payload::string($data, 'turn_id', $violations, 'turn.completed');
@@ -496,7 +496,7 @@ final class AtpEventDecoder
         $billing = Payload::billing($data, $violations, 'turn.completed');
         $usageCost = Payload::usageCost($data, $violations, 'turn.completed');
         $finishReason = Payload::string($data, 'finish_reason', $violations, 'turn.completed');
-        $protected = $this->protectedMetadata($data, $violations, 'turn.completed');
+        $protected = $this->protectedMetadata($data, $treeData, $violations, 'turn.completed');
         $this->assertTurnLinkage($envelope, $turnId, $violations, 'turn.completed');
 
         if ($violations !== []) {
@@ -511,7 +511,7 @@ final class AtpEventDecoder
     /**
      * @param  array<string, mixed>  $data
      */
-    private function decodeTurnCancelled(EventEnvelope $envelope, array $data): AtpEvent
+    private function decodeTurnCancelled(EventEnvelope $envelope, array $data, \stdClass $treeData): AtpEvent
     {
         $violations = [];
         $turnId = Payload::string($data, 'turn_id', $violations, 'turn.cancelled');
@@ -522,7 +522,7 @@ final class AtpEventDecoder
         $chatCost = Payload::requiredNullableFloat($data, 'chat_cost', $violations, 'turn.cancelled');
         $billing = Payload::billing($data, $violations, 'turn.cancelled');
         $usageCost = Payload::usageCost($data, $violations, 'turn.cancelled');
-        $protected = $this->protectedMetadata($data, $violations, 'turn.cancelled');
+        $protected = $this->protectedMetadata($data, $treeData, $violations, 'turn.cancelled');
         $this->assertTurnLinkage($envelope, $turnId, $violations, 'turn.cancelled');
 
         if ($violations !== []) {
@@ -537,7 +537,7 @@ final class AtpEventDecoder
     /**
      * @param  array<string, mixed>  $data
      */
-    private function decodeTurnFailed(EventEnvelope $envelope, array $data): AtpEvent
+    private function decodeTurnFailed(EventEnvelope $envelope, array $data, \stdClass $treeData): AtpEvent
     {
         $violations = [];
         $turnId = Payload::string($data, 'turn_id', $violations, 'turn.failed');
@@ -549,7 +549,7 @@ final class AtpEventDecoder
         $chatCost = Payload::requiredNullableFloat($data, 'chat_cost', $violations, 'turn.failed');
         $billing = Payload::billing($data, $violations, 'turn.failed');
         $usageCost = Payload::usageCost($data, $violations, 'turn.failed');
-        $protected = $this->protectedMetadata($data, $violations, 'turn.failed');
+        $protected = $this->protectedMetadata($data, $treeData, $violations, 'turn.failed');
         $this->assertTurnLinkage($envelope, $turnId, $violations, 'turn.failed');
 
         if ($violations !== []) {
@@ -633,11 +633,11 @@ final class AtpEventDecoder
     /**
      * @param  array<string, mixed>  $data
      */
-    private function decodeTurnDictionaryDelta(EventEnvelope $envelope, array $data): AtpEvent
+    private function decodeTurnDictionaryDelta(EventEnvelope $envelope, array $data, \stdClass $treeData): AtpEvent
     {
         $violations = [];
         $turnId = Payload::string($data, 'turn_id', $violations, 'turn.dictionary.delta');
-        $delta = Payload::dictionary($data, 'dictionary_delta', $violations, 'turn.dictionary.delta');
+        $delta = Payload::dictionary($treeData, 'dictionary_delta', $violations, 'turn.dictionary.delta');
         $revision = Payload::int($data, 'dictionary_revision', $violations, 'turn.dictionary.delta');
         if ($revision !== null && $revision < 0) {
             $violations[] = 'turn.dictionary.delta: payload field "dictionary_revision" must be a nonnegative integer.';
@@ -685,12 +685,12 @@ final class AtpEventDecoder
      * @param  list<string>  $violations
      * @return array{anonymize: ?bool, dictionaryRevision: ?int, dictionaryDelta: ?array<string, string>}
      */
-    private function protectedMetadata(array $data, array &$violations, string $type): array
+    private function protectedMetadata(array $data, \stdClass $treeData, array &$violations, string $type): array
     {
         return [
             'anonymize' => Payload::optionalStrictTrue($data, 'anonymize', $violations, $type),
             'dictionaryRevision' => Payload::optionalNonNegativeInt($data, 'dictionary_revision', $violations, $type),
-            'dictionaryDelta' => Payload::optionalDictionary($data, 'dictionary_delta', $violations, $type),
+            'dictionaryDelta' => Payload::optionalDictionary($treeData, 'dictionary_delta', $violations, $type),
         ];
     }
 

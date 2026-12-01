@@ -551,28 +551,38 @@ final class Payload
     }
 
     /**
-     * @param  array<string, mixed>  $data
+     * Required dictionary read from the decoded `stdClass` payload
+     * node: the wire value must be a JSON object (`{}`), not a JSON
+     * array (`[]`). The associative form collapses both to `[]`, so
+     * the check runs against the tree before any associative
+     * conversion. Wire `{}` still yields `[]`; wire `[]` (and `null`
+     * when required) is a violation with a fixed diagnostic that
+     * never embeds a value. The dictionary value is only converted
+     * with `get_object_vars` after the object check.
+     *
      * @param  list<string>  $violations
      * @return array<string, string>|null
      */
-    public static function dictionary(array $data, string $key, array &$violations, string $type): ?array
+    public static function dictionary(\stdClass $treeData, string $key, array &$violations, string $type): ?array
     {
-        if (! array_key_exists($key, $data)) {
+        $fields = get_object_vars($treeData);
+
+        if (! array_key_exists($key, $fields)) {
             $violations[] = sprintf('%s: payload field "%s" is required.', $type, $key);
 
             return null;
         }
 
-        $value = $data[$key];
+        $value = $fields[$key];
 
-        if (! is_array($value)) {
+        if (! $value instanceof \stdClass) {
             $violations[] = sprintf('%s: payload field "%s" must be an object, got %s.', $type, $key, get_debug_type($value));
 
             return null;
         }
 
         try {
-            return DictionaryValidator::validate($value, $type);
+            return DictionaryValidator::validate(get_object_vars($value), $type);
         } catch (\InvalidArgumentException $exception) {
             $violations[] = sprintf('%s: payload field "%s" is invalid.', $type, $key);
 
@@ -581,17 +591,23 @@ final class Payload
     }
 
     /**
-     * @param  array<string, mixed>  $data
+     * Optional dictionary read from the decoded `stdClass` payload
+     * node: absent stays absent (`null`), a present wire `[]` is a
+     * violation while wire `{}` yields `[]`. A present `null` is a
+     * violation when present, matching the required reader.
+     *
      * @param  list<string>  $violations
      * @return array<string, string>|null
      */
-    public static function optionalDictionary(array $data, string $key, array &$violations, string $type): ?array
+    public static function optionalDictionary(\stdClass $treeData, string $key, array &$violations, string $type): ?array
     {
-        if (! array_key_exists($key, $data)) {
+        $fields = get_object_vars($treeData);
+
+        if (! array_key_exists($key, $fields)) {
             return null;
         }
 
-        return self::dictionary($data, $key, $violations, $type);
+        return self::dictionary($treeData, $key, $violations, $type);
     }
 
     /**
