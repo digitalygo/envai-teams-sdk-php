@@ -230,6 +230,8 @@ final readonly class RequestExecutor
                 // never log the transport message or context here, and
                 // never log dynamic path values for this route.
                 $this->log('Transport failure for dictionary recovery.');
+            } elseif ($this->isProtectedSend($request)) {
+                $this->log('Transport failure for protected send.');
             } else {
                 $this->log(sprintf('Transport failure for %s %s: %s.', $request->method, UriRedactor::redact($request->uri), $e->getMessage()));
             }
@@ -255,6 +257,17 @@ final readonly class RequestExecutor
         $this->log(sprintf('Received HTTP %d for %s %s (attempt %d).', $response->status, $request->method, $target, $attempt));
 
         return $response;
+    }
+
+    private function isProtectedSend(HttpRequest $request): bool
+    {
+        $path = parse_url($request->uri, PHP_URL_PATH);
+        if ($request->method !== 'POST' || ! is_string($path) || preg_match('#/atp/v3/chats/[^/]+/messages$#D', $path) !== 1 || ! is_string($request->body)) {
+            return false;
+        }
+        $body = json_decode($request->body, true);
+
+        return is_array($body) && ($body['anonymize'] ?? null) === true;
     }
 
     private function isDictionaryRequest(string $uri): bool

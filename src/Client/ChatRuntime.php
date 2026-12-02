@@ -156,10 +156,13 @@ final class ChatRuntime
      * Sends a user message that opens a turn and returns the accepted
      * acknowledgment (POST /chats/{chat_id}/messages, HTTP 202).
      */
-    /** @param list<string> $attachmentIds */
-    public function sendMessage(string $message, array $attachmentIds = [], ?string $idempotencyKey = null, ?bool $strictModel = null, ?string $model = null, bool $anonymize = false): ChatMessageAccepted
+    /**
+     * @param  list<string>  $attachmentIds
+     * @param  array<string, string>|null  $dictionary
+     */
+    public function sendMessage(string $message, array $attachmentIds = [], ?string $idempotencyKey = null, ?bool $strictModel = null, ?string $model = null, bool $anonymize = false, #[\SensitiveParameter] ?array $dictionary = null): ChatMessageAccepted
     {
-        return $this->chats->sendMessage($this->chatId, new ChatMessageRequest($message, $attachmentIds, $strictModel, $model, $anonymize), $idempotencyKey);
+        return $this->chats->sendMessage($this->chatId, new ChatMessageRequest($message, $attachmentIds, $strictModel, $model, $anonymize, $dictionary), $idempotencyKey);
     }
 
     /**
@@ -177,29 +180,38 @@ final class ChatRuntime
      * until its first terminal event.
      *
      * @param  list<string>  $attachmentIds
+     * @param  array<string, string>|null  $dictionary
      * @return \Generator<int, AtpEvent, mixed, void>
      */
-    public function sendAndStream(string $message, array $attachmentIds = [], ?string $idempotencyKey = null, ?bool $strictModel = null, ?string $model = null, bool $anonymize = false): \Generator
+    public function sendAndStream(string $message, array $attachmentIds = [], ?string $idempotencyKey = null, ?bool $strictModel = null, ?string $model = null, bool $anonymize = false, #[\SensitiveParameter] ?array $dictionary = null): \Generator
     {
-        return $this->runtime($attachmentIds, $idempotencyKey, $strictModel, $model, $anonymize)->sendAndStream($message);
+        return $this->runtime($attachmentIds, $idempotencyKey, $strictModel, $model, $anonymize, $dictionary)->sendAndStream($message);
     }
 
     /**
      * Sends the message and awaits the terminal event of the accepted
      * turn.
      */
-    /** @param list<string> $attachmentIds */
-    public function sendAndWait(string $message, array $attachmentIds = [], ?string $idempotencyKey = null, ?bool $strictModel = null, ?string $model = null, bool $anonymize = false): TurnResult
+    /**
+     * @param  list<string>  $attachmentIds
+     * @param  array<string, string>|null  $dictionary
+     */
+    public function sendAndWait(string $message, array $attachmentIds = [], ?string $idempotencyKey = null, ?bool $strictModel = null, ?string $model = null, bool $anonymize = false, #[\SensitiveParameter] ?array $dictionary = null): TurnResult
     {
-        return $this->runtime($attachmentIds, $idempotencyKey, $strictModel, $model, $anonymize)->sendAndWait($message);
+        return $this->runtime($attachmentIds, $idempotencyKey, $strictModel, $model, $anonymize, $dictionary)->sendAndWait($message);
     }
 
-    /** @param list<string> $attachmentIds */
-    private function runtime(array $attachmentIds, ?string $idempotencyKey, ?bool $strictModel, ?string $model, bool $anonymize = false): ChatTurnRuntime
+    /**
+     * @param  list<string>  $attachmentIds
+     * @param  array<string, string>|null  $dictionary
+     */
+    private function runtime(array $attachmentIds, ?string $idempotencyKey, ?bool $strictModel, ?string $model, bool $anonymize = false, #[\SensitiveParameter] ?array $dictionary = null): ChatTurnRuntime
     {
+        $dictionary = ChatMessageRequest::validateDictionary($dictionary, $anonymize);
+
         return new ChatTurnRuntime(
             $this->events(),
-            new ChatsMessageSender($this->chats, $attachmentIds, $idempotencyKey, $strictModel, $model, $anonymize),
+            new ChatsMessageSender($this->chats, $attachmentIds, $idempotencyKey, $strictModel, $model, $anonymize, $dictionary),
             $this->chatId,
             retainReplay: $idempotencyKey !== null,
         );

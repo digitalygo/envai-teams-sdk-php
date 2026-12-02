@@ -1,10 +1,6 @@
 # Project resources
 
-> [!note]
-> Everything on this page is unreleased source on top of tag `v1.4.0`. It is
-> not part of any tagged release, and no Packagist version or backend
-> deployment is implied. Contract snapshots are pinned to backend commit
-> `cc1ca7f7384bc7dd86f277d026e9c4f88386491b`.
+The project resource methods below are available in SDK `v1.7.0`.
 
 All examples assume `$envai` is an `EnvaiClient` and that IDs belong to the
 project of the configured key.

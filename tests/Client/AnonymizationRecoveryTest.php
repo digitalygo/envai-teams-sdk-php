@@ -26,6 +26,7 @@ use Digitalygo\Envai\Http\HttpResponse;
 use Digitalygo\Envai\Models\Chat\ChatDictionaryResponse;
 use Digitalygo\Envai\Models\Chat\ChatMessageRequest;
 use Digitalygo\Envai\Models\Chat\TurnDictionaryResponse;
+use Digitalygo\Envai\Models\Json\JsonObject;
 use Digitalygo\Envai\Tests\Http\Client\RecordingLogger;
 use Digitalygo\Envai\Tests\Streaming\Atp\FakeEventStreamConnection;
 use Digitalygo\Envai\Tests\Streaming\Fixtures;
@@ -104,6 +105,67 @@ final class AnonymizationRecoveryTest extends TestCase
         }
 
         return new HttpResponse(200, $headers, json_encode(['protocol_version' => 3, 'contract_version' => 3, 'supported_contract_versions' => [2, 3], 'legacy_v2_mode' => 'historical_reads_replay_only', 'features' => $features, 'families' => [], 'event_types' => [], 'tool_kinds' => []]));
+    }
+
+    public function test_seed_dictionary_is_sent_on_direct_and_streaming_entry_points(): void
+    {
+        foreach (['sendMessage', 'sendAndStream', 'sendAndWait'] as $method) {
+            $transport = new FakeTransport;
+            $transport->connection = FakeEventStreamConnection::fromEnvelopes([Fixtures::ping(), ...self::validTurnEnvelopes()]);
+            $transport->queueResponse($this->capabilities());
+            $transport->queueResponse(new HttpResponse(202, [], json_encode(['status' => 'accepted', 'turn_id' => self::TURN, 'anonymize' => true], JSON_THROW_ON_ERROR)));
+            $client = new EnvaiClient(new EnvaiConfig(baseUrl: 'https://envai.example', apiKey: new SensitiveString('synthetic'), strictValidation: true), $transport);
+            $result = $client->chat(self::WORKSPACE, self::CHAT)->$method('test message', anonymize: true, dictionary: ['[CITY_1]' => 'Fictional City']);
+            if ($result instanceof \Generator) {
+                iterator_to_array($result);
+            }
+            $requests = array_values(array_filter($transport->requests, static fn ($request): bool => $request->method === 'POST'));
+            self::assertCount(1, $requests, $method);
+            self::assertSame(['message' => 'test message', 'anonymize' => true, 'dictionary' => ['[CITY_1]' => 'Fictional City']], json_decode($requests[0]->body, true, 512, JSON_THROW_ON_ERROR));
+        }
+    }
+
+    public function test_seed_dictionary_requires_opt_in_and_is_validated_before_the_stream_opens(): void
+    {
+        foreach ([[false, ['[CITY_1]' => 'Fictional City']], [true, ['invalid' => 'Fictional City']]] as [$anonymize, $dictionary]) {
+            $transport = new FakeTransport;
+            $client = new EnvaiClient(new EnvaiConfig(baseUrl: 'https://envai.example', apiKey: new SensitiveString('synthetic')), $transport);
+            try {
+                iterator_to_array($client->chat(self::WORKSPACE, self::CHAT)->sendAndStream('test message', anonymize: $anonymize, dictionary: $dictionary));
+                self::fail('Invalid dictionary accepted.');
+            } catch (\InvalidArgumentException $exception) {
+                self::assertStringNotContainsString('Fictional City', $exception->getMessage());
+            }
+            self::assertSame([], $transport->requests);
+            self::assertSame([], $transport->streamRequests);
+        }
+        self::assertSame('{"message":"test message","anonymize":false,"dictionary":{}}', json_encode(new JsonObject((new ChatMessageRequest('test message', dictionary: []))->toArray()), JSON_THROW_ON_ERROR));
+    }
+
+    public function test_seed_dictionary_is_not_echoed_by_transport_or_api_failures(): void
+    {
+        $logger = new RecordingLogger;
+        foreach ([false, true] as $isTransportFailure) {
+            $transport = new FakeTransport;
+            $transport->queueResponse($this->capabilities());
+            if ($isTransportFailure) {
+                $transport->queueException(new TransportException(self::SENTINEL));
+            } else {
+                $transport->queueResponse(new HttpResponse(422, [], json_encode(['error' => ['type' => 'validation_error', 'message' => self::SENTINEL]], JSON_THROW_ON_ERROR)));
+            }
+            $client = new EnvaiClient(new EnvaiConfig(baseUrl: 'https://envai.example', apiKey: new SensitiveString('synthetic')), $transport, logger: $logger);
+            try {
+                $client->chat(self::WORKSPACE, self::CHAT)->sendMessage('test message', anonymize: true, dictionary: ['[CITY_1]' => self::SENTINEL]);
+                self::fail('Failed protected send unexpectedly succeeded.');
+            } catch (ValidationException|TransportException $exception) {
+                self::assertStringNotContainsString(self::SENTINEL, $exception->getMessage());
+                self::assertNull($exception->getPrevious());
+            }
+            self::assertCount(1, array_filter($transport->requests, static fn ($request): bool => $request->method === 'POST'));
+        }
+        foreach ($logger->records as $record) {
+            self::assertStringNotContainsString(self::SENTINEL, (string) $record['message']);
+        }
     }
 
     public function test_recover_chat_dictionary_snapshot(): void

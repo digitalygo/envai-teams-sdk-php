@@ -54,6 +54,12 @@
     "authenticated": true
   },
   {
+    "id": "recoverChatDictionary",
+    "method": "GET",
+    "path": "/atp/v3/chats/{chat_id}/dictionary",
+    "authenticated": true
+  },
+  {
     "id": "streamChatEvents",
     "method": "GET",
     "path": "/atp/v3/chats/{chat_id}/events",

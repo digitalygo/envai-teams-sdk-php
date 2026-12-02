@@ -7,14 +7,13 @@ ATP v3 (with historical v2 replay) runtime for chats, event streaming, declarati
 configuration synchronization, and verified client tools. Laravel integration
 is optional.
 
-The latest reviewed release baseline is Git tag `v1.4.0` (commit `e14f205`).
-This source tree is unreleased work on top of that tag: it adds project
-resources, chat crons, cleanup deletions, billing events and exceptions that
-`v1.4.0` does not contain. No newer tag, Packagist version or deployment is
-implied. See [release baseline and unreleased source](#release-baseline-and-unreleased-source).
+The current published baseline is [v1.7.0](https://packagist.org/packages/digitalygo/envai-teams-sdk-php).
+This source adds typed Wiki projections, seeded anonymization requests, and
+typed tool calls on restored context. An SDK release does not establish that
+a deployment supports an optional server feature.
 
 The SDK supports the contract snapshots bundled in the repository, pinned to
-backend commit `cc1ca7f7384bc7dd86f277d026e9c4f88386491b`; optional features also
+backend commit `6b5c4f776d67b10b819a60c6295c6b5889017afb`; optional features also
 depend on the server capabilities. See the [documentation index](docs/README.md),
 [examples](docs/EXAMPLES.md), [project resources](docs/project-resources.md) and
 [compatibility and safety guide](docs/CURRENT_SERVER_COMPATIBILITY.md).
@@ -28,14 +27,14 @@ needed only for their corresponding state stores.
 Install the reviewed stable 1.x baseline with Composer:
 
 ```bash
-composer require digitalygo/envai-teams-sdk-php:^1.4
+composer require digitalygo/envai-teams-sdk-php:^1.7
 ```
 
-The `^1.4` constraint selects stable 1.x releases from 1.4.0 upward. It does not
-include the unreleased additions described below. Confirm that the version you
-need is listed on [Packagist](https://packagist.org/packages/digitalygo/envai-teams-sdk-php)
-before depending on it. Packages from the old 0.2 line predate 1.x and must not
-be used with the current backend contract.
+The `^1.7` constraint selects stable 1.x releases starting at 1.7.0.
+Confirm that the version you need is listed on
+[Packagist](https://packagist.org/packages/digitalygo/envai-teams-sdk-php).
+Packages from the old 0.2 line predate 1.x and must not be used with the current
+backend contract.
 
 Composer resolves tagged releases through Packagist. No custom `repositories`
 entry or GitHub personal access token is required for normal installation.
@@ -43,8 +42,7 @@ If your application has an SDK-specific VCS entry from an earlier installation,
 remove that entry to use Packagist; retain entries needed by other packages.
 Never commit Composer authentication files.
 
-To evaluate the unreleased additions, use a source checkout of this branch
-(`feature/user-company-projects`) and run `composer install` there.
+To evaluate the unreleased additions, use a source checkout and run `composer install` there.
 Do not pin production applications to a development branch; wait for a tagged
 release that lists these changes in its release notes.
 
@@ -107,24 +105,17 @@ loop does not execute tools. See [client tools](#client-tools).
 
 ## Versioning
 
-Install tagged releases and review their release notes before upgrading. A `^1.4` Composer constraint selects stable 1.x releases starting at 1.4.0 rather than a development branch.
+Install tagged releases and review their release notes before upgrading. A `^1.7` Composer constraint selects stable 1.x releases starting at 1.7.0 rather than a development branch.
 
 ### Release baseline and unreleased source
 
 | Item | State |
 | --- | --- |
-| Reviewed release baseline | Git tag `v1.4.0`, commit `e14f205` |
-| This source tree | Unreleased changes on top of `v1.4.0` |
-| Contract snapshots | Backend commit `cc1ca7f7384bc7dd86f277d026e9c4f88386491b` |
-| New tag, Packagist version, deployment | None implied by this documentation |
+| Published release baseline | Git tag `v1.7.0`, commit `296567d` |
+| This source tree | Unreleased changes on top of `v1.7.0` |
+| Contract snapshots | Backend commit `6b5c4f776d67b10b819a60c6295c6b5889017afb` |
 
-The unreleased source adds 14 operations to the canonical inventory (92 in
-total, 89 callable): workspace and chat deletion, chat rename, four chat cron
-operations, five project skill operations, and project usage and logs reports.
-It also adds four typed events (`chat.title.updated`, `chat.cron.wakeup`,
-`billing.limit_reached`, `billing.credit_exhausted`) and
-`PaymentRequiredException`. Nothing in this list is available in `v1.4.0`.
-The [changelog](CHANGELOG.md) records the delta under Unreleased.
+The [changelog](CHANGELOG.md) records the source delta.
 
 Requirements: PHP `^8.2`; the `curl`, `json`, `mbstring`, `pdo` and `sodium` extensions; a PSR-3 logger if you want log injection; Symfony Console and Symfony YAML for the core CLI.
 
@@ -695,7 +686,7 @@ Turn helpers open their own stream per call, wait for live confirmation, send th
 
 Per-turn model selection is available in release tag `v1.4.0`. This branch
 retains that behavior and refreshes the strict-validation schema to backend
-commit `cc1ca7f7384bc7dd86f277d026e9c4f88386491b`, including Unicode boundary
+commit `6b5c4f776d67b10b819a60c6295c6b5889017afb`, including Unicode boundary
 whitespace rejection. This source pin does not establish a deployed server.
 
 Pass an exact catalog `id` as the appended final argument of `sendMessage()`,
@@ -902,11 +893,11 @@ Opt in with `EnvaiConfig(nativeTasks: true)` for typed deliveries, delegations, 
 
 ### Project tenancy and supported API surface
 
-The embedded contract describes all 147 server operations. In the unreleased
-source, `OperationInventory` tracks 92 SDK operations, including three API-key
+The embedded contract describes all 148 server operations. In the unreleased
+source, `OperationInventory` tracks 93 SDK operations, including three API-key
 management methods that fail locally as unsupported because the server accepts
-human browser sessions only (89 callable operations). The bundled ATP contract
-defines 39 known event types and an unknown-event fallback schema (40 variants
+human browser sessions only (90 callable operations). The bundled ATP contract
+defines 42 known event types and an unknown-event fallback schema (43 variants
 in its Event union). Human administration and internal APIs are not supported
 merely because they appear in the source contract; for example, company,
 invitation and human-only administration operations are excluded, and a bearer

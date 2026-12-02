@@ -25,7 +25,7 @@ final class DictionaryValidator
      * @param  array<mixed, mixed>  $value
      * @return array<string, string>
      */
-    public static function validate(array $value, string $context): array
+    public static function validate(#[\SensitiveParameter] array $value, string $context): array
     {
         if ($value !== [] && array_is_list($value)) {
             throw new \InvalidArgumentException(sprintf('%s payload field "dictionary" must be an object.', $context));
@@ -48,7 +48,7 @@ final class DictionaryValidator
                 throw new \InvalidArgumentException(sprintf('%s payload field "dictionary" must map placeholders to strings.', $context));
             }
 
-            $length = mb_strlen($item);
+            $length = mb_strlen($item, 'UTF-8');
 
             if ($length < 1 || $length > self::MAX_VALUE_RUNES) {
                 throw new \InvalidArgumentException(sprintf('%s payload field "dictionary" contains an invalid value length.', $context));
@@ -77,10 +77,10 @@ final class DictionaryValidator
         return $result;
     }
 
-    private static function normalize(string $value): string
+    private static function normalize(#[\SensitiveParameter] string $value): string
     {
         $collapsed = preg_replace('/\s+/u', ' ', trim($value));
 
-        return mb_strtolower($collapsed ?? trim($value));
+        return mb_strtolower($collapsed ?? trim($value), 'UTF-8');
     }
 }

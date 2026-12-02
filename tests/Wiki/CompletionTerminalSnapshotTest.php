@@ -94,6 +94,24 @@ final class CompletionTerminalSnapshotTest extends TestCase
         }
     }
 
+    public function test_pii_terminal_snapshot_carries_metadata_but_no_dictionary_values(): void
+    {
+        $schema = json_decode(file_get_contents(dirname(__DIR__, 2).'/docs/terminal-snapshot.json'));
+        $wire = $this->snapshot();
+        $wire['data']['anonymize'] = true;
+        $wire['data']['dictionary_revision'] = 1;
+        self::assertTrue((new Validator)->validate(json_decode(json_encode($wire)), $schema)->isValid());
+        $snapshot = CompletionTerminalSnapshot::fromArray($wire);
+        self::assertTrue($snapshot->anonymize);
+        self::assertSame(1, $snapshot->dictionaryRevision);
+        self::assertEquals($wire, $snapshot->toArray());
+
+        $wire['data']['dictionary_delta'] = ['[CITY_1]' => 'Fictional City'];
+        self::assertFalse((new Validator)->validate(json_decode(json_encode($wire)), $schema)->isValid());
+        $this->expectException(\InvalidArgumentException::class);
+        CompletionTerminalSnapshot::fromArray($wire);
+    }
+
     public function test_current_usage_can_reconcile_without_mutating_the_terminal_snapshot(): void
     {
         $wire = [...$this->completion(), 'terminal_snapshot' => $this->snapshot(), 'billing' => ['status' => 'inactive'], 'usage_cost' => WikiContractTest::fixture('usage-pending')['data']];
