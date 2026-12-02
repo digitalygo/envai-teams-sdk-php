@@ -35,6 +35,7 @@ use Digitalygo\Envai\Models\Chat\ChatMessageRequest;
 use Digitalygo\Envai\Models\Chat\ForkChatRequest;
 use Digitalygo\Envai\Models\Chat\OrchestratorContextItem;
 use Digitalygo\Envai\Models\Chat\OrchestratorContextKind;
+use Digitalygo\Envai\Models\Chat\OrchestratorContextToolCall;
 use Digitalygo\Envai\Models\Chat\RestoreChatAccepted;
 use Digitalygo\Envai\Models\Chat\RestoreChatRequest;
 use Digitalygo\Envai\Models\Chat\SteerRequest;
@@ -207,13 +208,13 @@ final class ServicesTest extends TestCase
                 'retry' => RetrySafety::NeverRetry,
                 'invoke' => static fn (EnvaiClient $client): RestoreChatAccepted => $client->chats()->restore(self::CHAT, new RestoreChatRequest([
                     new OrchestratorContextItem(OrchestratorContextKind::Compacted, 'Summary so far'),
-                    new OrchestratorContextItem(OrchestratorContextKind::Assistant, 'Assistant message', self::TURN),
+                    new OrchestratorContextItem(OrchestratorContextKind::Assistant, 'Assistant message', self::TURN, toolCalls: [new OrchestratorContextToolCall('call_demo', 'catalog_lookup', '{}')]),
                 ])),
                 'extra' => static function (FakeTransport $transport, mixed $result): void {
                     self::jsonBody($transport->requests[0], [
                         'orchestrator_context' => [
                             ['kind' => 'compacted', 'content' => 'Summary so far'],
-                            ['kind' => 'assistant', 'content' => 'Assistant message', 'turn_id' => self::TURN],
+                            ['kind' => 'assistant', 'content' => 'Assistant message', 'turn_id' => self::TURN, 'tool_calls' => [['id' => 'call_demo', 'name' => 'catalog_lookup', 'arguments' => '{}']]],
                         ],
                     ]);
                     self::assertInstanceOf(RestoreChatAccepted::class, $result);

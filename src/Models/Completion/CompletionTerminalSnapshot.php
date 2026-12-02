@@ -10,6 +10,10 @@ use Digitalygo\Envai\Models\Json\JsonObject;
 
 final readonly class CompletionTerminalSnapshot implements ArrayHydratable
 {
+    public ?bool $anonymize;
+
+    public ?int $dictionaryRevision;
+
     /** @param array<string, mixed> $extra */
     public function __construct(
         public string $eventId,
@@ -32,6 +36,18 @@ final readonly class CompletionTerminalSnapshot implements ArrayHydratable
         if (! is_string($turnId) || $turnId === '') {
             throw new \InvalidArgumentException('Terminal snapshot requires its completion turn_id.');
         }
+        if ($data->has('anonymize') && $data->get('anonymize') !== true) {
+            throw new \InvalidArgumentException('Terminal snapshot anonymize must be true when present.');
+        }
+        if ($data->has('dictionary_delta') || $data->has('dictionary')) {
+            throw new \InvalidArgumentException('Terminal snapshot must not include dictionary values.');
+        }
+        $revision = $data->get('dictionary_revision');
+        if ($data->has('dictionary_revision') && (! is_int($revision) || $revision < 0)) {
+            throw new \InvalidArgumentException('Terminal snapshot requires a nonnegative dictionary revision.');
+        }
+        $this->anonymize = $data->has('anonymize') ? true : null;
+        $this->dictionaryRevision = is_int($revision) ? $revision : null;
     }
 
     /** @param array<string, mixed> $data */

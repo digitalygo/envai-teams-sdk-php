@@ -6,15 +6,15 @@ snapshots do not establish compatibility of previously published SDK packages.
 
 ## Contract snapshots
 
-[`openapi.yaml`](openapi.yaml) covers 147 HTTP operations; the SDK inventory
-tracks 92 of them (89 callable, because three API-key management methods are
+[`openapi.yaml`](openapi.yaml) covers 148 HTTP operations; the SDK inventory
+tracks 93 of them (90 callable, because three API-key management methods are
 human-session only and fail locally). [`events.json`](events.json)
 and [`smidja-native.json`](smidja-native.json) describe ATP v3 and native task
 semantics, including explicit `native-tasks-v1` negotiation. The exact server
 revision, source paths, SHA-256 hashes, Git blob IDs and byte counts for all six
-contract snapshots (147 operations, six sources) are recorded in
+contract snapshots (148 operations, six sources) are recorded in
 [`provenance.json`](../tests/fixtures/current-server/provenance.json) and pinned
-to backend commit `cc1ca7f7384bc7dd86f277d026e9c4f88386491b`.
+to backend commit `6b5c4f776d67b10b819a60c6295c6b5889017afb`.
 See [native background task usage](BACKGROUND_TASKS.md) for opt-in behavior.
 
 The manifest separately records locally generated fixtures. Their events and
@@ -24,21 +24,9 @@ fixture; they establish integrity, not freshness against a newer deployment.
 
 ## Release baseline and unreleased source
 
-The latest reviewed release baseline is Git tag `v1.4.0` (commit `e14f205`).
-The source in this repository is unreleased work on top of that tag. The tag does
-not contain the additions listed below, and this documentation does not announce
-a new tag, a Packagist version or a backend deployment. Backend sources were not
-modified; the snapshots only record what the pinned commit declares.
-
-Unreleased additions:
-
-- 14 inventory operations, taking the inventory to 92 (89 callable):
-  workspace and chat deletion, chat rename, chat cron list/get/update/delete,
-  project skill CRUD and project usage/logs reports. See
-  [project resources](project-resources.md).
-- Four typed events: `chat.title.updated`, `chat.cron.wakeup`,
-  `billing.limit_reached` and `billing.credit_exhausted`.
-- `PaymentRequiredException` for HTTP 402.
+`v1.7.0` is the published SDK baseline. The project resource methods and
+billing events summarized below are available at that tag. An SDK release does
+not establish which optional capabilities a backend deployment enables.
 
 Boundaries that matter when adopting them:
 

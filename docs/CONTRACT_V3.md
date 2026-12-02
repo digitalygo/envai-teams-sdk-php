@@ -13,9 +13,9 @@ $client = new EnvaiClient(new EnvaiConfig(
 ## Current alpha source snapshot
 
 This unreleased source is pinned to backend commit
-`cc1ca7f7384bc7dd86f277d026e9c4f88386491b`. The bundled contract lists 147 server
-operations, while `OperationInventory` keeps its explicit 92-operation SDK
-subset (89 callable project-key operations; three API-key management methods
+`6b5c4f776d67b10b819a60c6295c6b5889017afb`. The bundled contract lists 148 server
+operations, while `OperationInventory` keeps its explicit 93-operation SDK
+subset (90 callable project-key operations; three API-key management methods
 fail locally). The inventory excludes the backend image-notification receiver,
 which is not a consumer SDK method. This source does not imply a new tag,
 Packagist version, deployment or live paid turn.
@@ -106,3 +106,19 @@ Update to the matching backend before enabling attachment sends. Contract 3 rema
 ## Native task extension
 
 `EnvaiConfig(nativeTasks: true)` negotiates `X-Envai-Extensions: native-tasks-v1` on execution requests and SSE. The default remains disabled. See [typed APIs, job waiters, signed tools and replay guarantees](BACKGROUND_TASKS.md) and the byte-exact [native contract](smidja-native.json).
+
+## Protected chat sends
+
+Opt in per message with `anonymize: true`. The SDK requires an ATP v3 gateway
+advertising `pii_anonymization` and verifies the protected acknowledgment before
+returning or waiting for the accepted turn. Ordinary sends remain unprotected.
+
+The optional `dictionary` argument on `sendMessage()`, `sendAndStream()`, and
+`sendAndWait()` seeds mappings from canonical placeholders to original values.
+A non-empty dictionary requires explicit opt-in. The SDK rejects malformed
+seed data before submission. Do not retain or log these values outside the
+data handling rules of your application. Use `recoverDictionary()` to retrieve
+the current chat mapping or, with a turn ID, the mapping delta for that turn.
+Completion snapshots expose the opt-in flag and dictionary revision, not the
+dictionary values. A restore assistant context item can include previously
+recorded `toolCalls`; omit these from compacted context items.

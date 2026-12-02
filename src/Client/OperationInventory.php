@@ -25,6 +25,7 @@ final class OperationInventory
         'classifyChoice' => ['method' => 'POST', 'path' => '/atp/v3/chats/{chat_id}/classify-choice'],
         'startIndependentJob' => ['method' => 'POST', 'path' => '/atp/v3/chats/{chat_id}/jobs'],
         'sendChatMessage' => ['method' => 'POST', 'path' => '/atp/v3/chats/{chat_id}/messages'],
+        'recoverChatDictionary' => ['method' => 'GET', 'path' => '/atp/v3/chats/{chat_id}/dictionary'],
         'streamChatEvents' => ['method' => 'GET', 'path' => '/atp/v3/chats/{chat_id}/events'],
         'cancelChatTurn' => ['method' => 'POST', 'path' => '/atp/v3/chats/{chat_id}/cancel'],
         'steerChatTurn' => ['method' => 'POST', 'path' => '/atp/v3/chats/{chat_id}/steer'],

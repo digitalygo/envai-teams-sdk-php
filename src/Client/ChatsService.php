@@ -207,14 +207,15 @@ final readonly class ChatsService
      * message; transport, capability and contract failures keep their class
      * with a fixed message and no previous chain.
      */
-    private function sanitizeDictionaryError(EnvaiException $exception): EnvaiException
+    private function sanitizeDictionaryError(EnvaiException $exception, bool $isSend = false): EnvaiException
     {
+        $operation = $isSend ? 'Protected send' : 'Dictionary recovery';
         if ($exception instanceof ApiException) {
             $status = $exception->httpStatus;
             if ($status === 0) {
-                return new ProtocolViolationException('Dictionary recovery failed.');
+                return new ProtocolViolationException($operation.' failed.');
             }
-            $message = $status === 404 ? 'Dictionary not found.' : sprintf('Dictionary recovery failed with HTTP %d.', $status);
+            $message = $status === 404 && ! $isSend ? 'Dictionary not found.' : sprintf('%s failed with HTTP %d.', $operation, $status);
             $type = match (true) {
                 $status === 401 => 'unauthenticated',
                 $status === 403 => 'access_denied',
@@ -241,22 +242,22 @@ final readonly class ChatsService
             };
         }
         if ($exception instanceof ContractCompatibilityException) {
-            return new ContractCompatibilityException('Dictionary recovery failed due to a contract incompatibility.');
+            return new ContractCompatibilityException($operation.' failed due to a contract incompatibility.');
         }
         if ($exception instanceof ProtocolVersionException) {
-            return new ProtocolVersionException('Dictionary recovery failed due to a protocol version mismatch.');
+            return new ProtocolVersionException($operation.' failed due to a protocol version mismatch.');
         }
         if ($exception instanceof ProtocolViolationException) {
-            return new ProtocolViolationException('Dictionary recovery response is malformed.');
+            return new ProtocolViolationException($operation.' response is malformed.');
         }
         if ($exception instanceof UnsupportedCapabilityException) {
             return new UnsupportedCapabilityException('Server does not advertise pii_anonymization.');
         }
         if ($exception instanceof TransportException) {
-            return new TransportException('Dictionary transport failed.');
+            return new TransportException($isSend ? 'Protected send transport failed.' : 'Dictionary transport failed.');
         }
 
-        return new ProtocolViolationException('Dictionary recovery failed.');
+        return new ProtocolViolationException($operation.' failed.');
     }
 
     public function startJob(string $chatId, IndependentJobRequest $request): IndependentJobReceipt
@@ -435,6 +436,11 @@ final readonly class ChatsService
                     throw new ContractCompatibilityException('Anonymized message acceptance did not confirm anonymize=true.');
                 }
                 throw new ContractCompatibilityException('Anonymized message acceptance is malformed.');
+            }
+            throw $exception;
+        } catch (EnvaiException $exception) {
+            if ($request->dictionary !== null && $request->dictionary !== []) {
+                throw $this->sanitizeDictionaryError($exception, isSend: true);
             }
             throw $exception;
         }
