@@ -14,7 +14,7 @@ resources, chat crons, cleanup deletions, billing events and exceptions that
 implied. See [release baseline and unreleased source](#release-baseline-and-unreleased-source).
 
 The SDK supports the contract snapshots bundled in the repository, pinned to
-backend commit `83979ec1ce939f0313dffefcc586cac7d3426301`; optional features also
+backend commit `cc1ca7f7384bc7dd86f277d026e9c4f88386491b`; optional features also
 depend on the server capabilities. See the [documentation index](docs/README.md),
 [examples](docs/EXAMPLES.md), [project resources](docs/project-resources.md) and
 [compatibility and safety guide](docs/CURRENT_SERVER_COMPATIBILITY.md).
@@ -115,7 +115,7 @@ Install tagged releases and review their release notes before upgrading. A `^1.4
 | --- | --- |
 | Reviewed release baseline | Git tag `v1.4.0`, commit `e14f205` |
 | This source tree | Unreleased changes on top of `v1.4.0` |
-| Contract snapshots | Backend commit `83979ec1ce939f0313dffefcc586cac7d3426301` |
+| Contract snapshots | Backend commit `cc1ca7f7384bc7dd86f277d026e9c4f88386491b` |
 | New tag, Packagist version, deployment | None implied by this documentation |
 
 The unreleased source adds 14 operations to the canonical inventory (92 in
@@ -695,7 +695,7 @@ Turn helpers open their own stream per call, wait for live confirmation, send th
 
 Per-turn model selection is available in release tag `v1.4.0`. This branch
 retains that behavior and refreshes the strict-validation schema to backend
-commit `83979ec1ce939f0313dffefcc586cac7d3426301`, including Unicode boundary
+commit `cc1ca7f7384bc7dd86f277d026e9c4f88386491b`, including Unicode boundary
 whitespace rejection. This source pin does not establish a deployed server.
 
 Pass an exact catalog `id` as the appended final argument of `sendMessage()`,

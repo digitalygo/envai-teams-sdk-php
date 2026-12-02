@@ -13,7 +13,7 @@ $client = new EnvaiClient(new EnvaiConfig(
 ## Current alpha source snapshot
 
 This unreleased source is pinned to backend commit
-`83979ec1ce939f0313dffefcc586cac7d3426301`. The bundled contract lists 147 server
+`cc1ca7f7384bc7dd86f277d026e9c4f88386491b`. The bundled contract lists 147 server
 operations, while `OperationInventory` keeps its explicit 92-operation SDK
 subset (89 callable project-key operations; three API-key management methods
 fail locally). The inventory excludes the backend image-notification receiver,

@@ -14,7 +14,7 @@ semantics, including explicit `native-tasks-v1` negotiation. The exact server
 revision, source paths, SHA-256 hashes, Git blob IDs and byte counts for all six
 contract snapshots (147 operations, six sources) are recorded in
 [`provenance.json`](../tests/fixtures/current-server/provenance.json) and pinned
-to backend commit `83979ec1ce939f0313dffefcc586cac7d3426301`.
+to backend commit `cc1ca7f7384bc7dd86f277d026e9c4f88386491b`.
 See [native background task usage](BACKGROUND_TASKS.md) for opt-in behavior.
 
 The manifest separately records locally generated fixtures. Their events and

@@ -19,7 +19,8 @@ final readonly class WorkspaceFile implements ArrayHydratable
 {
     /**
      * @param  list<WorkspaceFileEntry>|null  $entries
-     * @param  array<string, mixed>  $extra  Unknown payload keys preserved for forward compatibility.
+     * @param  list<WorkspaceFileWikiSource>|null  $wikiSources
+     * @param  array<string, mixed>  $extra  Unknown payload keys, including legacy raw Wiki metadata for compatibility.
      */
     public function __construct(
         public string $path,
@@ -31,6 +32,8 @@ final readonly class WorkspaceFile implements ArrayHydratable
         public ?string $content = null,
         public ?array $entries = null,
         public array $extra = [],
+        public ?WorkspaceFileWikiEntry $wiki = null,
+        public ?array $wikiSources = null,
     ) {}
 
     /**
@@ -67,6 +70,20 @@ final readonly class WorkspaceFile implements ArrayHydratable
             $entries = $list;
         }
 
+        $wikiSources = null;
+        if (array_key_exists('wiki_sources', $data)) {
+            if (! is_array($data['wiki_sources']) || ! array_is_list($data['wiki_sources'])) {
+                throw new \InvalidArgumentException('WorkspaceFile payload field "wiki_sources" must be a list.');
+            }
+            $wikiSources = [];
+            foreach ($data['wiki_sources'] as $source) {
+                if (! is_array($source)) {
+                    throw new \InvalidArgumentException('WorkspaceFile Wiki source must be an object.');
+                }
+                $wikiSources[] = WorkspaceFileWikiSource::fromArray(Wire::stringKeyed($source, 'wiki_sources', $context));
+            }
+        }
+
         return new self(
             path: Wire::string($data, 'path', $context),
             name: Wire::string($data, 'name', $context),
@@ -77,6 +94,8 @@ final readonly class WorkspaceFile implements ArrayHydratable
             content: Wire::nullableString($data, 'content', $context),
             entries: $entries,
             extra: Wire::extra($data, ['path', 'name', 'type', 'size', 'modified_at', 'mime_type', 'content', 'entries']),
+            wiki: array_key_exists('wiki', $data) ? WorkspaceFileWikiEntry::fromArray(Wire::objectArray($data, 'wiki', $context)) : null,
+            wikiSources: $wikiSources,
         );
     }
 
@@ -102,6 +121,14 @@ final readonly class WorkspaceFile implements ArrayHydratable
             $payload['entries'] = array_map(static fn (WorkspaceFileEntry $entry): array => $entry->toArray(), $this->entries);
         }
 
-        return array_merge($payload, $this->extra);
+        $payload = array_merge($payload, $this->extra);
+        if ($this->wiki !== null) {
+            $payload['wiki'] = $this->wiki->toArray();
+        }
+        if ($this->wikiSources !== null) {
+            $payload['wiki_sources'] = array_map(static fn (WorkspaceFileWikiSource $source): array => $source->toArray(), $this->wikiSources);
+        }
+
+        return $payload;
     }
 }
