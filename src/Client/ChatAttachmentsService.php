@@ -8,11 +8,13 @@ use Digitalygo\Envai\Client\Internal\Poller;
 use Digitalygo\Envai\Client\Internal\TypedRequester;
 use Digitalygo\Envai\Contracts\CancellationToken;
 use Digitalygo\Envai\Contracts\ResponseBodySink;
+use Digitalygo\Envai\Exceptions\ContractCompatibilityException;
 use Digitalygo\Envai\Http\Client\EnvelopeMode;
 use Digitalygo\Envai\Http\Client\RequestExecutor;
 use Digitalygo\Envai\Http\Client\UriResolver;
 use Digitalygo\Envai\Http\DownloadResult;
 use Digitalygo\Envai\Http\MultipartBody;
+use Digitalygo\Envai\Http\MultipartField;
 use Digitalygo\Envai\Http\MultipartFile;
 use Digitalygo\Envai\Http\RetrySafety;
 use Digitalygo\Envai\Models\Chat\ChatAttachment;
@@ -27,14 +29,45 @@ final readonly class ChatAttachmentsService
         $this->requests = new TypedRequester($executor, $uris, $connectTimeoutSeconds, $requestTimeoutSeconds);
     }
 
-    public function upload(string $workspaceId, string $chatId, string $path, string $idempotencyKey, string $mimeType = 'application/octet-stream'): ChatAttachment
+    /**
+     * Uploads a chat attachment (POST .../attachments, multipart `file`).
+     *
+     * The default upload is unchanged: no `mode` field is sent and the
+     * gateway native default applies. An opted-in protected text upload
+     * (`$protectedText: true`) additionally sends the exact multipart
+     * field `mode=protected_text`, requires the positively advertised
+     * `chat_attachment_protected_text` capability (enforced in
+     * ContractTransport before the POST, with no fallback to a native
+     * upload) and requires the acceptance to confirm
+     * `mode: protected_text`. A protected upload also requires
+     * exactly HTTP 202 before the body is parsed, as with other
+     * opt-in protected operations; the legacy upload keeps its
+     * existing acceptance for any successful status. The acceptance
+     * confirms only the mode and its lifecycle; it does not require
+     * the ready/completed state, which is the wait() success
+     * condition. Any other acceptance, including an omitted field
+     * from a server that ignores the request, raises
+     * ContractCompatibilityException.
+     * The mutation is never retried. That failure is ambiguous,
+     * because the upload may already have executed, so do not retry
+     * automatically; reconcile the attachment first. A protected
+     * upload to an endpoint that ContractTransport does not
+     * recognize as a chat attachment upload is refused before any
+     * multipart bytes are dispatched.
+     */
+    public function upload(string $workspaceId, string $chatId, string $path, string $idempotencyKey, string $mimeType = 'application/octet-stream', bool $protectedText = false): ChatAttachment
     {
         $size = is_file($path) ? filesize($path) : false;
         if ($size === false || $size > 1_000_000_000) {
             throw new \InvalidArgumentException('Attachment must be a regular file of at most 1,000,000,000 bytes.');
         }
-        $result = $this->requests->multipart('POST', $this->path($workspaceId, $chatId), [], new MultipartBody([MultipartFile::fromPath('file', $path, mimeType: $mimeType)]), ChatAttachment::class, EnvelopeMode::Envelope, retry: RetrySafety::NeverRetry, idempotencyKey: $idempotencyKey);
+        $parts = $protectedText ? [new MultipartField('mode', 'protected_text')] : [];
+        $parts[] = MultipartFile::fromPath('file', $path, mimeType: $mimeType);
+        $result = $this->requests->multipart('POST', $this->path($workspaceId, $chatId), [], new MultipartBody($parts), ChatAttachment::class, EnvelopeMode::Envelope, retry: RetrySafety::NeverRetry, idempotencyKey: $idempotencyKey, expectedStatus: $protectedText ? 202 : null);
         assert($result instanceof ChatAttachment);
+        if ($protectedText) {
+            $this->assertProtectedText($result);
+        }
 
         return $result;
     }
@@ -83,16 +116,55 @@ final readonly class ChatAttachmentsService
         return $this->requests->stream('GET', $this->path($workspaceId, $chatId, '/'.rawurlencode($attachmentId).'/download'), ['kind' => $kind], null, $sink);
     }
 
-    public function wait(string $workspaceId, string $chatId, string $attachmentId, float $timeoutSeconds = 600, int $intervalMilliseconds = 1000, ?CancellationToken $token = null): ChatAttachment
+    /**
+     * Polls an attachment until it is ready (or terminal). When
+     * `$protectedText` is true, every polled record must confirm
+     * `mode: protected_text`; any wrong-mode record fails early
+     * with ContractCompatibilityException instead of being polled
+     * further or accepted. Success then requires lifecycle `ready`
+     * with conversion status `completed`: for a protected record the
+     * companion changes the status to `completed` only after a
+     * locally validated PDF, so that state means the PDF is ready to
+     * analyze, not that it has been analyzed or converted yet.
+     * Terminal failure records (a non-recoverable `failed` conversion
+     * or a deleting/deleted lifecycle) are still returned so the
+     * caller can see them; they are not ready. The native default
+     * is unchanged: a default wait still treats `not_required` with
+     * lifecycle `ready` as ready, and a protected wait does not.
+     */
+    public function wait(string $workspaceId, string $chatId, string $attachmentId, float $timeoutSeconds = 600, int $intervalMilliseconds = 1000, ?CancellationToken $token = null, bool $protectedText = false): ChatAttachment
     {
-        return Poller::wait(
-            fn (int $remaining): ChatAttachment => $this->resource('GET', $workspaceId, $chatId, $attachmentId, requests: new TypedRequester($this->executor->withoutRetries(), $this->uris, min($this->connectTimeoutSeconds, $remaining), min($this->requestTimeoutSeconds, $remaining))),
-            static fn (ChatAttachment $value): bool => in_array($value->lifecycle, ['deleting', 'deleted'], true)
-                || $value->conversion->status === 'completed'
-                || ($value->conversion->status === 'failed' && ! $value->conversion->recoverable)
-                || ($value->conversion->status === 'not_required' && $value->lifecycle === 'ready'),
+        $result = Poller::wait(
+            function (int $remaining) use ($workspaceId, $chatId, $attachmentId, $protectedText): ChatAttachment {
+                $value = $this->resource('GET', $workspaceId, $chatId, $attachmentId, requests: new TypedRequester($this->executor->withoutRetries(), $this->uris, min($this->connectTimeoutSeconds, $remaining), min($this->requestTimeoutSeconds, $remaining)));
+                if ($protectedText) {
+                    $this->assertProtectedText($value);
+                }
+
+                return $value;
+            },
+            $protectedText
+                ? static fn (ChatAttachment $value): bool => ($value->lifecycle === 'ready' && $value->conversion->status === 'completed')
+                    || in_array($value->lifecycle, ['deleting', 'deleted'], true)
+                    || ($value->conversion->status === 'failed' && ! $value->conversion->recoverable)
+                : static fn (ChatAttachment $value): bool => in_array($value->lifecycle, ['deleting', 'deleted'], true)
+                    || $value->conversion->status === 'completed'
+                    || ($value->conversion->status === 'failed' && ! $value->conversion->recoverable)
+                    || ($value->conversion->status === 'not_required' && $value->lifecycle === 'ready'),
             $timeoutSeconds, $intervalMilliseconds, $token,
         );
+        if ($protectedText) {
+            $this->assertProtectedText($result);
+        }
+
+        return $result;
+    }
+
+    private function assertProtectedText(ChatAttachment $attachment): void
+    {
+        if ($attachment->mode !== 'protected_text') {
+            throw new ContractCompatibilityException('Protected text attachment acceptance did not confirm mode=protected_text.');
+        }
     }
 
     private function resource(string $method, string $workspaceId, string $chatId, string $attachmentId, string $suffix = '', ?string $key = null, ?TypedRequester $requests = null): ChatAttachment

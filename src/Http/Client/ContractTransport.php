@@ -54,6 +54,17 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
             throw new ContractCompatibilityException('Contract 2 read-only mode permits GET requests only.');
         }
         $kind = $this->kind($request->uri);
+        // A protected text upload is a new opt-in, so it is fail-closed
+        // before dispatch: when the endpoint is not recognized as a chat
+        // attachment upload (for example when UriResolver preserves a
+        // different case for the /api/v1 prefix in an allowed base URL),
+        // refuse instead of letting the multipart bytes through. Legacy
+        // requests without the protected mode field keep the pass-through
+        // below unchanged, and no bytes are sent for a refused upload.
+        $protectedTextUpload = $this->isProtectedTextUpload($request);
+        if ($protectedTextUpload && ($kind !== 'attachment' || ! $this->isChatAttachmentUpload($request))) {
+            throw new ContractCompatibilityException('Protected text attachment upload requires a recognized chat attachment endpoint; the request was refused before dispatch.');
+        }
         if ($kind === null) {
             return $this->transport->send($request);
         }
@@ -146,11 +157,21 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
                 }
             }
             $chatAttachmentUpload = $this->isChatAttachmentUpload($request);
+            $protectedTextUpload = $chatAttachmentUpload && $protectedTextUpload;
             if ($chatAttachmentUpload) {
                 if (! $this->hasFeature('chat_attachments')) {
                     throw new UnsupportedCapabilityException('Server does not advertise chat_attachments.');
                 }
-                if (! $this->hasFeature('chat_attachment_originals')) {
+                if ($protectedTextUpload) {
+                    // A protected text upload is a distinct opt-in: it
+                    // requires chat_attachment_protected_text and never
+                    // falls back to a native originals upload when that
+                    // capability is absent. It does not require
+                    // chat_attachment_originals.
+                    if (! $this->hasFeature('chat_attachment_protected_text')) {
+                        throw new UnsupportedCapabilityException('Server does not advertise chat_attachment_protected_text.');
+                    }
+                } elseif (! $this->hasFeature('chat_attachment_originals')) {
                     throw new UnsupportedCapabilityException('Server does not advertise chat_attachment_originals.');
                 }
             } elseif (($kind === 'attachment' || $attachmentIds !== []) && ! $this->hasFeature('chat_attachments')) {
@@ -197,6 +218,24 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
             }
             if ($attachmentIds !== [] && ($this->json($response)['attachment_ids'] ?? null) !== $attachmentIds) {
                 throw new ContractCompatibilityException('Message acceptance omitted or changed attachment IDs.');
+            }
+            if ($protectedTextUpload) {
+                // Wire correctness for an opted-in protected upload:
+                // the acceptance must confirm mode=protected_text.
+                // This acceptance confirms only the mode; it does not
+                // require the ready/completed lifecycle, which is the
+                // wait() success condition for a protected record.
+                // An omitted field (a server that ignores the field)
+                // or any other value is refused with a fixed
+                // diagnostic; the untrusted body is never echoed and
+                // the mutation is not retried. The outcome is then
+                // ambiguous, because the upload may have executed:
+                // do not retry automatically, reconcile first. A
+                // legacy upload without a mode field is unaffected.
+                $data = $this->json($response)['data'] ?? null;
+                if (! is_array($data) || ($data['mode'] ?? null) !== 'protected_text') {
+                    throw new ContractCompatibilityException('Protected text attachment acceptance did not confirm mode=protected_text.');
+                }
             }
             if ($nativeFeature === 'detached_background' && strtoupper($request->method) === 'GET' && ($this->json($response)['origin_turn_id'] ?? null) === '' && ! $this->hasFeature('independent_jobs')) {
                 throw new UnsupportedCapabilityException('Server does not advertise independent_jobs.');
@@ -338,6 +377,31 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
     {
         return strtoupper($request->method) === 'POST'
             && preg_match('#/workspaces/[^/]+/chats/[^/]+/attachments$#', (string) parse_url($request->uri, PHP_URL_PATH)) === 1;
+    }
+
+    /**
+     * Whether this attachment upload opts in to protected text via the
+     * exact multipart field `mode=protected_text`. Any other mode
+     * value (or a duplicate mode field) is rejected fail-closed
+     * instead of being silently ignored.
+     */
+    private function isProtectedTextUpload(HttpRequest $request): bool
+    {
+        if (! $request->body instanceof MultipartBody) {
+            return false;
+        }
+        $found = false;
+        foreach ($request->body->parts as $part) {
+            if (! $part instanceof MultipartField || $part->name !== 'mode') {
+                continue;
+            }
+            if ($found || $part->value !== 'protected_text') {
+                throw new ContractCompatibilityException('Chat attachment upload mode must be protected_text when present.');
+            }
+            $found = true;
+        }
+
+        return $found;
     }
 
     private function usesOriginalSourceProcessing(HttpRequest $request): bool

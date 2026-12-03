@@ -1,7 +1,8 @@
 ---
 status: completed
 created_at: 2026-10-20
-files_edited: [src/Client/ChatAttachmentsService.php, src/Client/WorkspaceFilesService.php, src/Http/Client/ContractTransport.php, src/Models/System/Capabilities.php, tests/Client/ChatAttachmentsTest.php, tests/Models/SystemTest.php, tests/Wiki/WikiServicesTest.php, tests/fixtures/chat-attachments/original-ready.json, docs/CHAT_ATTACHMENTS.md, docs/WIKI.md]
+updated_at: 2026-12-03
+files_edited: [src/Client/ChatAttachmentsService.php, src/Client/Internal/TypedRequester.php, src/Client/WorkspaceFilesService.php, src/Http/Client/ContractTransport.php, src/Models/Chat/ChatAttachment.php, src/Models/System/Capabilities.php, tests/Client/ChatAttachmentsTest.php, tests/Models/SystemTest.php, tests/Wiki/WikiServicesTest.php, tests/fixtures/chat-attachments/original-ready.json, docs/CHAT_ATTACHMENTS.md, docs/WIKI.md]
 rationale: [Support original chat files without automatic conversion, Fail closed before uploads to servers lacking the original-file contract, Preserve default wiki upload behavior]
 supporting_docs: [docs/CHAT_ATTACHMENTS.md, docs/WIKI.md]
 ---
@@ -45,3 +46,9 @@ A canonical fixture and provenance record are tied to the actual Envai Go source
 The leader independently ran PHP 8.2 Composer validation/Pint/PHPStan/audit and the full PHP 8.5 suite plus Clover coverage. All exited 0: 2250 cases, 9119 assertions, 169 existing optional Illuminate/database-DSN skips; ContractTransport covers 179/180 executable statements. Frozen eight-file package 3994e37dcb0aea29ddcf6042706453f4a9d84dd4bdbd86ffba90383179b406a0 received quality PASS and focused security PASS. A subsequent guide-only clarification included both required names in the map example and clarified that unrelated names are ignored, not rejected; executable files are unchanged.
 
 No real file or paid inference was used. BudgetMind remains fail-closed on installed SDK v1.2.0 until this correction is released and its own admission gate is aligned. Publication is a corrective SDK pull request under the previously authorized feature workflow; merge/tag/deployment is not claimed here.
+
+## Update 2026-12-03: Protected text attachment opt-in
+
+Local branch `feature/protected-text-attachments` starts at `db0116a` (tag `v1.8.0`). `ChatAttachmentsService::upload()` and `wait()` accept an additive `protectedText` option. Protected upload requires the matching capability before sending bytes, and exact HTTP 202 and `mode: protected_text` confirmation afterward. The SDK refuses to dispatch an opted-in upload to an unrecognized attachment endpoint. It never falls back to native upload or automatically retries an ambiguous result. Protected readiness requires `ready` and `completed`, which means Teams has validated the PDF format for analysis, not that pseudonymization has already run. Existing native defaults, routes and readiness are unchanged. See the [attachment guide](../../../docs/CHAT_ATTACHMENTS.md).
+
+Composer validation, Pint, PHPStan, Composer audit and PHPUnit passed locally. PHPUnit reported 2,706 cases, 180 skips and 15,596 assertions; the focused attachment file reported 24 passing cases. PCOV coverage for `ChatAttachmentsService`, `TypedRequester`, `ContractTransport` and `ChatAttachment` was 47/51, 108/118, 305/310 and 33/33 statements respectively. Quality and defensive security reviews passed. No SDK release, tag, commit, push or runtime activation was performed. BudgetMind integration remains deferred until the developer publishes a compatible SDK.

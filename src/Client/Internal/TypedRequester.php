@@ -264,6 +264,7 @@ final readonly class TypedRequester
         AuthenticationMode $auth = AuthenticationMode::Bearer,
         RetrySafety $retry = RetrySafety::NeverRetry,
         ?string $idempotencyKey = null,
+        ?int $expectedStatus = null,
     ): object {
         $request = new HttpRequest(
             $method,
@@ -276,7 +277,7 @@ final readonly class TypedRequester
             requestTimeoutSeconds: $this->requestTimeoutSeconds,
         );
 
-        $response = $this->execute($request);
+        $response = $this->execute($request, $expectedStatus);
 
         return match ($mode) {
             EnvelopeMode::Envelope => $this->codec->decodeEnvelopeInto((string) $response->body, $class),
