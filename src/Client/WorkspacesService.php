@@ -60,9 +60,13 @@ final readonly class WorkspacesService
      * Lists the workspaces owned by the authenticated user
      * (GET /workspaces).
      *
+     * The optional `X-Envai-Project-Id` header of the contract is sent only
+     * when the caller names a project explicitly; a project api key derives
+     * its project from the credential and normally presents no header.
+     *
      * @return ResourceCollection<Workspace>
      */
-    public function list(): ResourceCollection
+    public function list(?string $projectId = null): ResourceCollection
     {
         $result = $this->requests->request(
             'GET',
@@ -71,6 +75,7 @@ final readonly class WorkspacesService
             null,
             Workspace::class,
             EnvelopeMode::Collection,
+            headers: $projectId === null ? [] : ['X-Envai-Project-Id' => $projectId],
         );
 
         /** @var ResourceCollection<Workspace> $result */

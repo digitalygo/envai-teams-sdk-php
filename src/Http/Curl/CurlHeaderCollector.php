@@ -46,6 +46,17 @@ final class CurlHeaderCollector
             return;
         }
 
+        // A status line is recognized before the colon of an ordinary header
+        // is looked for: its reason phrase may itself carry a colon. Read as
+        // a header, it would never open a new block, so the interim status
+        // and the interim headers would persist into the final response and
+        // a final rejected answer would never be recognized as rejected.
+        if (self::parseStatus($line) !== null) {
+            $this->beginBlock($line);
+
+            return;
+        }
+
         $colon = strpos($line, ':');
 
         if ($colon === false) {
@@ -115,9 +126,13 @@ final class CurlHeaderCollector
 
     private static function parseStatus(string $line): ?int
     {
-        $parts = explode(' ', $line, 3);
+        // The tokens of a status line are separated by whitespace runs: a
+        // tab or a run of spaces between the version and the status code is
+        // still a status line, exactly as the transfer itself reads it. A
+        // line read as an ordinary header would never open a new block.
+        $parts = preg_split('/[ \t]+/', $line, 3);
 
-        if (count($parts) < 2 || preg_match('/^HTTP\/\d(?:\.\d)?$/i', $parts[0]) !== 1) {
+        if ($parts === false || count($parts) < 2 || preg_match('/^HTTP\/\d(?:\.\d)?$/i', $parts[0]) !== 1) {
             return null;
         }
 

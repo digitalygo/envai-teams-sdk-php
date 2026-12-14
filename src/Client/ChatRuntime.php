@@ -160,7 +160,7 @@ final class ChatRuntime
      * @param  list<string>  $attachmentIds
      * @param  array<string, string>|null  $dictionary
      */
-    public function sendMessage(string $message, array $attachmentIds = [], ?string $idempotencyKey = null, ?bool $strictModel = null, ?string $model = null, bool $anonymize = false, #[\SensitiveParameter] ?array $dictionary = null): ChatMessageAccepted
+    public function sendMessage(string $message, array $attachmentIds = [], ?string $idempotencyKey = null, ?bool $strictModel = null, ?string $model = null, ?bool $anonymize = null, #[\SensitiveParameter] ?array $dictionary = null): ChatMessageAccepted
     {
         return $this->chats->sendMessage($this->chatId, new ChatMessageRequest($message, $attachmentIds, $strictModel, $model, $anonymize, $dictionary), $idempotencyKey);
     }
@@ -183,7 +183,7 @@ final class ChatRuntime
      * @param  array<string, string>|null  $dictionary
      * @return \Generator<int, AtpEvent, mixed, void>
      */
-    public function sendAndStream(string $message, array $attachmentIds = [], ?string $idempotencyKey = null, ?bool $strictModel = null, ?string $model = null, bool $anonymize = false, #[\SensitiveParameter] ?array $dictionary = null): \Generator
+    public function sendAndStream(string $message, array $attachmentIds = [], ?string $idempotencyKey = null, ?bool $strictModel = null, ?string $model = null, ?bool $anonymize = null, #[\SensitiveParameter] ?array $dictionary = null): \Generator
     {
         return $this->runtime($attachmentIds, $idempotencyKey, $strictModel, $model, $anonymize, $dictionary)->sendAndStream($message);
     }
@@ -196,7 +196,7 @@ final class ChatRuntime
      * @param  list<string>  $attachmentIds
      * @param  array<string, string>|null  $dictionary
      */
-    public function sendAndWait(string $message, array $attachmentIds = [], ?string $idempotencyKey = null, ?bool $strictModel = null, ?string $model = null, bool $anonymize = false, #[\SensitiveParameter] ?array $dictionary = null): TurnResult
+    public function sendAndWait(string $message, array $attachmentIds = [], ?string $idempotencyKey = null, ?bool $strictModel = null, ?string $model = null, ?bool $anonymize = null, #[\SensitiveParameter] ?array $dictionary = null): TurnResult
     {
         return $this->runtime($attachmentIds, $idempotencyKey, $strictModel, $model, $anonymize, $dictionary)->sendAndWait($message);
     }
@@ -205,9 +205,9 @@ final class ChatRuntime
      * @param  list<string>  $attachmentIds
      * @param  array<string, string>|null  $dictionary
      */
-    private function runtime(array $attachmentIds, ?string $idempotencyKey, ?bool $strictModel, ?string $model, bool $anonymize = false, #[\SensitiveParameter] ?array $dictionary = null): ChatTurnRuntime
+    private function runtime(array $attachmentIds, ?string $idempotencyKey, ?bool $strictModel, ?string $model, ?bool $anonymize = null, #[\SensitiveParameter] ?array $dictionary = null): ChatTurnRuntime
     {
-        $dictionary = ChatMessageRequest::validateDictionary($dictionary, $anonymize);
+        $dictionary = ChatMessageRequest::validateDictionary($dictionary, $anonymize === true);
 
         return new ChatTurnRuntime(
             $this->events(),

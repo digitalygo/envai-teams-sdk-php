@@ -8,18 +8,30 @@ use Digitalygo\Envai\Client\Internal\Poller;
 use Digitalygo\Envai\Client\Internal\TypedRequester;
 use Digitalygo\Envai\Contracts\CancellationToken;
 use Digitalygo\Envai\Contracts\ResponseBodySink;
+use Digitalygo\Envai\Exceptions\ContractCompatibilityException;
+use Digitalygo\Envai\Exceptions\EnvaiException;
+use Digitalygo\Envai\Exceptions\UnsupportedCapabilityException;
 use Digitalygo\Envai\Http\Client\EnvelopeMode;
+use Digitalygo\Envai\Http\Client\NegotiationErrorSanitizer;
 use Digitalygo\Envai\Http\Client\RequestExecutor;
 use Digitalygo\Envai\Http\Client\UriResolver;
 use Digitalygo\Envai\Http\DownloadResult;
 use Digitalygo\Envai\Http\MultipartBody;
+use Digitalygo\Envai\Http\MultipartField;
 use Digitalygo\Envai\Http\MultipartFile;
 use Digitalygo\Envai\Http\RetrySafety;
 use Digitalygo\Envai\Models\Chat\ChatAttachment;
 use Digitalygo\Envai\Models\Internal\Wire;
+use Digitalygo\Envai\Models\System\Capabilities;
 
 final readonly class ChatAttachmentsService
 {
+    /** Upload modes accepted by the pinned attachment contract. */
+    private const UPLOAD_MODES = ['native', 'protected_text'];
+
+    /** Operation label of the sanitized capability negotiation diagnostics. */
+    private const NEGOTIATION = 'Protected attachment upload capability negotiation';
+
     private TypedRequester $requests;
 
     public function __construct(private RequestExecutor $executor, private UriResolver $uris, private int $connectTimeoutSeconds = 10, private int $requestTimeoutSeconds = 60)
@@ -27,16 +39,86 @@ final readonly class ChatAttachmentsService
         $this->requests = new TypedRequester($executor, $uris, $connectTimeoutSeconds, $requestTimeoutSeconds);
     }
 
-    public function upload(string $workspaceId, string $chatId, string $path, string $idempotencyKey, string $mimeType = 'application/octet-stream'): ChatAttachment
+    /**
+     * Uploads a native original attachment (POST
+     * /workspaces/{workspace_id}/chats/{chat_id}/attachments).
+     *
+     * The optional `$mode` is the contract upload mode: omitting it keeps
+     * the server default (`native`) and sends no `mode` part at all, while
+     * an explicit `native` or the deprecated `protected_text` is sent as a
+     * plain multipart field. The mode participates in upload idempotency,
+     * so an upload is never replayed with another mode.
+     *
+     * An explicit `protected_text` upload is only sent when the server
+     * advertises `chat_attachment_protected_text`, and it is only reported
+     * as a success when the answer echoes exactly `mode: protected_text`.
+     * The gateway owns discovery and an old control plane ignores the mode
+     * field, so a missing or inexact echo leaves the outcome unconfirmed:
+     * the upload is never retried, never downgraded to native and never
+     * returned for use. Native uploads are unchanged.
+     */
+    public function upload(string $workspaceId, string $chatId, string $path, string $idempotencyKey, string $mimeType = 'application/octet-stream', ?string $mode = null): ChatAttachment
     {
         $size = is_file($path) ? filesize($path) : false;
         if ($size === false || $size > 1_000_000_000) {
             throw new \InvalidArgumentException('Attachment must be a regular file of at most 1,000,000,000 bytes.');
         }
-        $result = $this->requests->multipart('POST', $this->path($workspaceId, $chatId), [], new MultipartBody([MultipartFile::fromPath('file', $path, mimeType: $mimeType)]), ChatAttachment::class, EnvelopeMode::Envelope, retry: RetrySafety::NeverRetry, idempotencyKey: $idempotencyKey);
+        if ($mode !== null && ! in_array($mode, self::UPLOAD_MODES, true)) {
+            throw new \InvalidArgumentException('Upload mode must be native or protected_text.');
+        }
+        $protected = $mode === 'protected_text';
+        if ($protected) {
+            $this->requireProtectedTextCapability();
+        }
+        $parts = [MultipartFile::fromPath('file', $path, mimeType: $mimeType)];
+        if ($mode !== null) {
+            $parts[] = new MultipartField('mode', $mode);
+        }
+        $result = $this->requests->multipart('POST', $this->path($workspaceId, $chatId), [], new MultipartBody($parts), ChatAttachment::class, EnvelopeMode::Envelope, retry: RetrySafety::NeverRetry, idempotencyKey: $idempotencyKey);
         assert($result instanceof ChatAttachment);
+        if ($protected && $result->mode !== 'protected_text') {
+            throw new ContractCompatibilityException('Protected attachment upload did not confirm mode=protected_text; the upload outcome is unconfirmed, do not retry it or use it as native.');
+        }
 
         return $result;
+    }
+
+    /**
+     * Requires the advertised protected-text capability before an explicit
+     * protected_text upload is sent. The advertisement is read once and
+     * warms the negotiated transport, so the upload itself performs no
+     * second capability request.
+     *
+     * The negotiation is not a safe channel for server text: a failure is
+     * classified from the HTTP status alone with a fixed local diagnostic,
+     * exactly like the negotiation of a protected send. No returned code,
+     * message, details or header value, no transport context and no
+     * previous chain reaches the caller. A missing capability keeps its
+     * static diagnostic. The upload itself is unchanged: a server answer
+     * to the upload keeps its own typed semantics.
+     */
+    private function requireProtectedTextCapability(): void
+    {
+        $diagnostic = null;
+        try {
+            $capabilities = $this->requests->request('GET', '/atp/v3/capabilities', [], null, Capabilities::class, EnvelopeMode::TopLevel);
+        } catch (UnsupportedCapabilityException $exception) {
+            // The advertisement decided it: a static diagnostic of the SDK,
+            // rethrown without a previous chain.
+            throw new UnsupportedCapabilityException($exception->getMessage());
+        } catch (EnvaiException $exception) {
+            // The untrusted failure is only read into sanitized scalars
+            // here; the diagnostic is raised below, after this catch.
+            $diagnostic = NegotiationErrorSanitizer::describe($exception);
+        }
+        if ($diagnostic !== null) {
+            NegotiationErrorSanitizer::raise(self::NEGOTIATION, $diagnostic);
+        }
+        assert($capabilities instanceof Capabilities);
+
+        if (! $capabilities->supports('chat_attachment_protected_text')) {
+            throw new UnsupportedCapabilityException('Server does not advertise chat_attachment_protected_text.');
+        }
     }
 
     public function get(string $workspaceId, string $chatId, string $attachmentId): ChatAttachment

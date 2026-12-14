@@ -214,6 +214,41 @@ final class CurlEventStreamConnectionTest extends CurlFunctionalTestCase
         );
     }
 
+    /**
+     * Ordinary headers of a successful stream keep their names, their
+     * duplicates and their colon values: only a real status line opens a
+     * new header block.
+     */
+    public function test_ordinary_headers_survive_a_stream_open(): void
+    {
+        $connection = null;
+
+        $this->withServer(
+            function (string $request, TestHttpServer $server): array {
+                $server->respond(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nHTTP-Status: 200\r\nSet-Cookie: a=1; Path=/\r\nSet-Cookie: b=2; Path=/\r\nLocation: https://example.test:8443/next\r\n\r\ndata: one\n\n",
+                );
+
+                return [];
+            },
+            function (string $baseUrl) use (&$connection): void {
+                $connection = (new CurlTransport)->open(new StreamRequest(
+                    $baseUrl.'/events',
+                    ['Accept' => 'text/event-stream'],
+                    streamTimeoutSeconds: 10,
+                ));
+
+                $this->assertSame(200, $connection->statusCode());
+                $this->assertSame(['200'], $connection->headers()['http-status']);
+                $this->assertSame(['a=1; Path=/', 'b=2; Path=/'], $connection->headers()['set-cookie']);
+                $this->assertSame(['https://example.test:8443/next'], $connection->headers()['location']);
+                $this->assertSame("data: one\n\n", $connection->read());
+            },
+        );
+
+        $connection->close();
+    }
+
     public function test_close_is_idempotent_and_destructor_cleans_up(): void
     {
         $this->withServer(

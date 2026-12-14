@@ -7,18 +7,51 @@ namespace Digitalygo\Envai\Http\Client;
 use Digitalygo\Envai\Contracts\EventStreamConnection;
 use Digitalygo\Envai\Contracts\EventStreamTransport;
 use Digitalygo\Envai\Contracts\HttpTransport;
+use Digitalygo\Envai\Exceptions\ApiException;
 use Digitalygo\Envai\Exceptions\ContractCompatibilityException;
+use Digitalygo\Envai\Exceptions\EnvaiException;
+use Digitalygo\Envai\Exceptions\NotFoundException;
 use Digitalygo\Envai\Exceptions\TransportException;
 use Digitalygo\Envai\Exceptions\UnsupportedCapabilityException;
 use Digitalygo\Envai\Http\AuthenticationMode;
 use Digitalygo\Envai\Http\HttpRequest;
 use Digitalygo\Envai\Http\HttpResponse;
+use Digitalygo\Envai\Http\JobWaitToken;
 use Digitalygo\Envai\Http\MultipartBody;
 use Digitalygo\Envai\Http\MultipartField;
 use Digitalygo\Envai\Http\StreamRequest;
+use Digitalygo\Envai\Models\Common\ApiError;
 
 final class ContractTransport implements EventStreamTransport, HttpTransport
 {
+    /**
+     * Pinned contract identities of a rejected negotiated stream: the
+     * server answered that it cannot serve the selected contract.
+     *
+     * @var list<string>
+     */
+    private const STREAM_CONTRACT_ERRORS = [
+        'unsupported_contract_version',
+        'contract_upgrade_required',
+    ];
+
+    /**
+     * Pinned resource identity of a stream answer: the chat (or task) is
+     * not found for this key.
+     *
+     * @var list<string>
+     */
+    private const STREAM_NOT_FOUND_ERRORS = [
+        'not_found',
+        'task_unknown',
+    ];
+
+    /** Pinned product identity of a disabled attachment surface (HTTP 426). */
+    private const STREAM_ATTACHMENTS_UNAVAILABLE = 'chat_attachments_unavailable';
+
+    /** Operation label of the sanitized capability negotiation diagnostics. */
+    private const NEGOTIATION = 'Protected attachment upload capability negotiation';
+
     private bool $verifiedCapabilities = false;
 
     /** @var array<mixed> */
@@ -58,6 +91,7 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
             return $this->transport->send($request);
         }
         $mutation = ! in_array(strtoupper($request->method), ['GET', 'HEAD'], true);
+        $dedicatedJobRead = $request->jobRead !== null && ! $mutation;
         if ($this->version === 2 && ($mutation || in_array($kind, ['wiki', 'attachment'], true))) {
             throw new ContractCompatibilityException('Contract 2 supports historical reads only; select contract 3 for this operation.');
         }
@@ -65,6 +99,7 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
         $uri = $this->selectedUri($request->uri, $kind);
         $attachmentIds = [];
         $anonymizeOptIn = false;
+        $protectedUpload = false;
         if ($mutation && is_string($request->body) && preg_match('#/chats/[^/]+/messages$#', $request->uri)) {
             $body = json_decode($request->body, true);
             $attachmentIds = is_array($body) ? ($body['attachment_ids'] ?? []) : [];
@@ -78,7 +113,10 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
         } elseif (preg_match('#/chats/[^/]+/delegations$#', $uri)) {
             $nativeFeature = 'cross_team_delegation';
         } elseif (preg_match('#/chats/[^/]+/tasks/[^/]+(?:/cancel)?$#', $uri)) {
-            $nativeFeature = 'detached_background';
+            // A dedicated job read negotiates its own job capability instead
+            // of the generic detached background feature. The server task
+            // route performs no capability check of its own.
+            $nativeFeature = $dedicatedJobRead ? $request->jobRead->value : 'detached_background';
         } elseif (preg_match('#/chats/[^/]+/classify-phase$#', $uri)) {
             $nativeFeature = 'phase_classification';
         }
@@ -103,9 +141,29 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
                 ? 'Dictionary recovery requires contract 3.'
                 : 'Native background operations require contract 3 with nativeTasks enabled.');
         }
+        $chatAttachmentUpload = $this->isChatAttachmentUpload($request);
+        $protectedUpload = $chatAttachmentUpload && $this->selectsProtectedTextMode($request);
         if ($mutation || $nativeFeature !== null) {
-            $this->preflight($request);
-            if ($this->nativeTasks && $kind === 'atp' && $nativeFeature !== 'pii_anonymization' && ! $this->hasFeature('detached_background')) {
+            $diagnostic = null;
+            if ($protectedUpload) {
+                // The negotiation of an explicit protected upload is not a
+                // safe channel for server text: its failures are rebuilt as
+                // fixed or status-only local diagnostics. The upload itself
+                // keeps the typed semantics of the server answer. The
+                // untrusted failure is only read into sanitized scalars
+                // here; the diagnostic is raised below, after this catch.
+                try {
+                    $this->preflight($request);
+                } catch (EnvaiException $exception) {
+                    $diagnostic = NegotiationErrorSanitizer::describe($exception);
+                }
+            } else {
+                $this->preflight($request);
+            }
+            if ($diagnostic !== null) {
+                NegotiationErrorSanitizer::raise(self::NEGOTIATION, $diagnostic);
+            }
+            if ($this->nativeTasks && $kind === 'atp' && $nativeFeature !== 'pii_anonymization' && ! $dedicatedJobRead && ! $this->hasFeature('detached_background')) {
                 throw new UnsupportedCapabilityException('Server does not advertise detached_background for the native task extension.');
             }
             if ($nativeFeature !== null && ! $this->hasFeature($nativeFeature)) {
@@ -145,13 +203,19 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
                     }
                 }
             }
-            $chatAttachmentUpload = $this->isChatAttachmentUpload($request);
             if ($chatAttachmentUpload) {
                 if (! $this->hasFeature('chat_attachments')) {
                     throw new UnsupportedCapabilityException('Server does not advertise chat_attachments.');
                 }
                 if (! $this->hasFeature('chat_attachment_originals')) {
                     throw new UnsupportedCapabilityException('Server does not advertise chat_attachment_originals.');
+                }
+                // An explicit protected_text upload is only sent to a server
+                // that advertises protected-text handling: the gateway owns
+                // discovery and an old control plane would ignore the mode
+                // field. The upload is never downgraded to native.
+                if ($protectedUpload && ! $this->hasFeature('chat_attachment_protected_text')) {
+                    throw new UnsupportedCapabilityException('Server does not advertise chat_attachment_protected_text.');
                 }
             } elseif (($kind === 'attachment' || $attachmentIds !== []) && ! $this->hasFeature('chat_attachments')) {
                 throw new ContractCompatibilityException('Server does not advertise chat_attachments.');
@@ -160,12 +224,18 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
                 throw new UnsupportedCapabilityException('Server does not advertise wiki_original_sources.');
             }
         }
-        $response = $this->transport->send(new HttpRequest(
+        $response = $this->dispatch(new HttpRequest(
             $request->method, $uri, $headers,
             $request->body, $request->sink, $request->connectTimeoutSeconds,
             $request->requestTimeoutSeconds, $request->auth, $request->retrySafety,
+            cancellationToken: $request->cancellationToken,
         ));
         $this->validateResponse($response);
+        // Every opted-in successful answer on an ATP or capabilities route
+        // must acknowledge the negotiated extension, reads included: the
+        // pinned gateway sets the header on every negotiated route, so a
+        // missing acknowledgment means the answer did not come from a
+        // server that speaks the selected extension.
         if ($this->nativeTasks && in_array($kind, ['atp', 'capabilities'], true) && $response->status >= 200 && $response->status < 300) {
             $this->assertNativeAcknowledgment($response->headers);
         }
@@ -183,6 +253,9 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
             $this->assertDictionaryErrorVersion($response);
         }
         if ($response->status >= 200 && $response->status < 300) {
+            if ($protectedUpload) {
+                $this->assertProtectedUploadMode($response);
+            }
             if ($anonymizeOptIn && ($this->json($response)['anonymize'] ?? null) !== true) {
                 // Wire correctness for an opted-in POST: the acceptance
                 // must confirm literal true. Any other value (including
@@ -240,10 +313,37 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
                 $request->streamTimeoutSeconds, $request->cancellationToken,
             ));
         } catch (TransportException $exception) {
-            if (in_array($exception->context()['http_status'] ?? null, [400, 404, 426], true)) {
-                throw new ContractCompatibilityException('The server rejected the negotiated stream contract.', previous: $exception);
+            $status = $exception->context()['http_status'] ?? null;
+            if (! is_int($status) || ! in_array($status, [400, 404, 426], true)) {
+                throw $exception;
             }
-            throw $exception;
+            // The classification is local and transient: returned envelope
+            // fields (from the sanitized context keys of the transport or,
+            // for other transports, a raw body it carried) decide only
+            // between the known pinned resource answers and a contract
+            // rejection, and are never retained. The surfaced exceptions
+            // carry a static sanitized message and ApiError, no returned
+            // header values and no previous chain. A bare answer, an
+            // unknown identity or a pinned contract code keeps the
+            // contract rejection, with no fallback attempted.
+            [$code, $type] = self::streamErrorIdentities($exception->context());
+            $identities = array_filter([$code, $type]);
+            if (array_intersect($identities, self::STREAM_CONTRACT_ERRORS) === []) {
+                if ($status === 404 && array_intersect($identities, self::STREAM_NOT_FOUND_ERRORS) !== []) {
+                    $message = 'Chat not found.';
+                    $knownCode = $code !== null && in_array($code, self::STREAM_NOT_FOUND_ERRORS, true) ? $code : null;
+
+                    throw new NotFoundException($message, $status, new ApiError('not_found', $knownCode, $message));
+                }
+                if ($status === 426 && in_array(self::STREAM_ATTACHMENTS_UNAVAILABLE, $identities, true)) {
+                    $message = 'Chat attachments are unavailable.';
+                    $knownCode = $code === self::STREAM_ATTACHMENTS_UNAVAILABLE ? $code : null;
+
+                    throw new ApiException($message, $status, new ApiError(self::STREAM_ATTACHMENTS_UNAVAILABLE, $knownCode, $message));
+                }
+            }
+
+            throw new ContractCompatibilityException('The server rejected the negotiated stream contract.');
         }
         try {
             $status = $connection->statusCode();
@@ -276,6 +376,27 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
         return $connection;
     }
 
+    private function dispatch(HttpRequest $request): HttpResponse
+    {
+        $wait = $request->cancellationToken;
+        if (! $wait instanceof JobWaitToken) {
+            return $this->transport->send($request);
+        }
+
+        // Custom transports may ignore the token. Check both boundaries
+        // before any further dispatch, validation or capability caching.
+        $wait->throwIfCancelled();
+        try {
+            $response = $this->transport->send($request);
+        } catch (\Throwable $exception) {
+            $wait->throwIfCancelled();
+            throw $exception;
+        }
+        $wait->throwIfCancelled();
+
+        return $response;
+    }
+
     private function preflight(HttpRequest $request): void
     {
         if ($this->verifiedCapabilities) {
@@ -286,10 +407,11 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
         if (isset($request->headers['authorization'])) {
             $headers['authorization'] = $request->headers['authorization'];
         }
-        $response = $this->transport->send(new HttpRequest(
+        $response = $this->dispatch(new HttpRequest(
             'GET', $this->uris->api('/atp/v3/capabilities'), $headers,
             connectTimeoutSeconds: $request->connectTimeoutSeconds,
             requestTimeoutSeconds: $request->requestTimeoutSeconds,
+            cancellationToken: $request->cancellationToken,
         ));
         $this->validateResponse($response);
         if ($response->status !== 200) {
@@ -340,6 +462,43 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
             && preg_match('#/workspaces/[^/]+/chats/[^/]+/attachments$#', (string) parse_url($request->uri, PHP_URL_PATH)) === 1;
     }
 
+    /**
+     * Whether an attachment upload explicitly selects the protected_text
+     * mode in its serialized multipart parts. An omitted or explicit native
+     * mode keeps the native defaults and is never gated here.
+     */
+    private function selectsProtectedTextMode(HttpRequest $request): bool
+    {
+        if (! $request->body instanceof MultipartBody) {
+            return false;
+        }
+
+        foreach ($request->body->parts as $part) {
+            if ($part instanceof MultipartField && $part->name === 'mode' && $part->value === 'protected_text') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * An explicit protected_text upload must be confirmed by the exact mode
+     * echo of the answer. Without it the outcome is unconfirmed: an old
+     * control plane ignores the mode field, so the answer may describe a
+     * native upload. The caller receives no attachment to use, as protected
+     * or as native, and the mutation is never replayed.
+     */
+    private function assertProtectedUploadMode(HttpResponse $response): void
+    {
+        $data = $this->json($response, false)['data'] ?? null;
+        $mode = is_array($data) ? ($data['mode'] ?? null) : null;
+
+        if ($mode !== 'protected_text') {
+            throw new ContractCompatibilityException('Protected attachment upload did not confirm mode=protected_text; the upload outcome is unconfirmed, do not retry it or use it as native.');
+        }
+    }
+
     private function usesOriginalSourceProcessing(HttpRequest $request): bool
     {
         if (strtoupper($request->method) !== 'POST' || ! $request->body instanceof MultipartBody) {
@@ -362,12 +521,23 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
     {
         if ($response->status >= 200 && $response->status < 300) {
             $this->assertAcknowledgment($response->headers);
-        } elseif (in_array($response->status, [400, 404, 426], true)) {
-            $error = $this->json($response, false)['error'] ?? [];
-            $code = is_array($error) ? ($error['code'] ?? null) : null;
-            if ($response->status === 426 || in_array($code, ['unsupported_contract_version', 'contract_upgrade_required'], true)) {
-                throw new ContractCompatibilityException('The server cannot serve the selected contract (HTTP '.$response->status.').');
-            }
+
+            return;
+        }
+        if (! in_array($response->status, [400, 404, 426], true)) {
+            return;
+        }
+        $error = $this->json($response, false)['error'] ?? null;
+        $code = is_array($error) ? ($error['code'] ?? $error['type'] ?? null) : null;
+        if (in_array($code, ['unsupported_contract_version', 'contract_upgrade_required'], true)) {
+            throw new ContractCompatibilityException('The server cannot serve the selected contract (HTTP '.$response->status.').');
+        }
+        // A 426 that carries an explicit product error code (for example
+        // chat_attachments_unavailable) is a server answer, not a contract
+        // rejection, and must surface as an API error. A 426 without a
+        // readable error envelope stays the upgrade-required signal.
+        if ($response->status === 426 && ! is_array($error)) {
+            throw new ContractCompatibilityException('The server cannot serve the selected contract (HTTP '.$response->status.').');
         }
     }
 
@@ -445,7 +615,15 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
         }
     }
 
-    /** @param array<string, list<string>> $headers */
+    /**
+     * Every successful answer must carry the exact contract acknowledgment
+     * of the selected version, attachment routes included: the pinned
+     * control plane echoes the negotiated version on every successful
+     * response, so a missing or mismatched acknowledgment means the answer
+     * was not produced under the selected contract.
+     *
+     * @param  array<string, list<string>>  $headers
+     */
     private function assertAcknowledgment(array $headers): void
     {
         if (($headers['x-envai-contract-version'] ?? []) !== [(string) $this->version]) {
@@ -545,6 +723,38 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
             }
             $this->assertLegacyNestedCosts($value);
         }
+    }
+
+    /**
+     * Reads the error code and type used to classify a streaming HTTP
+     * failure, from the sanitized `error_code`/`error_type` context keys
+     * when present or, for transports that still carry a raw error body
+     * in their context, from that body. The values are consumed locally
+     * by the caller and never copied into a surfaced exception unless
+     * they match a pinned identity.
+     *
+     * @param  array<string, mixed>  $context
+     * @return array{0: ?string, 1: ?string}
+     */
+    private static function streamErrorIdentities(array $context): array
+    {
+        $code = $context['error_code'] ?? null;
+        $type = $context['error_type'] ?? null;
+        if (is_string($code) || is_string($type)) {
+            return [is_string($code) ? $code : null, is_string($type) ? $type : null];
+        }
+        $body = $context['body'] ?? null;
+        if (! is_string($body)) {
+            return [null, null];
+        }
+        $decoded = json_decode($body, true);
+        if (! is_array($decoded) || ! is_array($decoded['error'] ?? null)) {
+            return [null, null];
+        }
+        $code = $decoded['error']['code'] ?? null;
+        $type = $decoded['error']['type'] ?? null;
+
+        return [is_string($code) ? $code : null, is_string($type) ? $type : null];
     }
 
     /** @return array<string, mixed> */

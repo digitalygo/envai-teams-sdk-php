@@ -27,7 +27,7 @@ final readonly class ChatsMessageSender implements MessageSender
         private ?string $idempotencyKey = null,
         private ?bool $strictModel = null,
         private ?string $model = null,
-        private bool $anonymize = false,
+        private ?bool $anonymize = null,
         #[\SensitiveParameter] private ?array $dictionary = null,
     ) {}
 
@@ -42,7 +42,7 @@ final readonly class ChatsMessageSender implements MessageSender
         // wire contract. ChatsService::sendMessage already enforces
         // this for direct callers; this is a second check for the
         // streaming/wait path. A false/default choice is unaffected.
-        if ($this->anonymize && $accepted->anonymize !== true) {
+        if ($this->anonymize === true && $accepted->anonymize !== true) {
             throw new ContractCompatibilityException('Anonymized message acceptance did not confirm anonymize=true.');
         }
 

@@ -17,6 +17,7 @@ use Digitalygo\Envai\Http\MultipartFile;
 use Digitalygo\Envai\Http\RetrySafety;
 use Digitalygo\Envai\Models\Chat\ChatAttachment;
 use Digitalygo\Envai\Models\Chat\ChatMessageRequest;
+use Digitalygo\Envai\Tests\Wiki\ContractTestTransport;
 use PHPUnit\Framework\TestCase;
 
 final class ChatAttachmentsTest extends TestCase
@@ -69,7 +70,7 @@ final class ChatAttachmentsTest extends TestCase
     public function test_message_requires_capability_key_and_matching_acknowledgment(): void
     {
         $request = new ChatMessageRequest('Read', ['a']);
-        self::assertSame(['message' => 'Read', 'anonymize' => false, 'attachment_ids' => ['a']], $request->toArray());
+        self::assertSame(['message' => 'Read', 'attachment_ids' => ['a']], $request->toArray());
         foreach ([false, true] as $feature) {
             $transport = new FakeTransport;
             $client = $this->client($transport, $feature ? ['chat_attachments' => true, 'chat_attachment_originals' => true] : []);
@@ -88,6 +89,107 @@ final class ChatAttachmentsTest extends TestCase
         self::assertSame(['stable'], end($transport->requests)->headers['idempotency-key']);
         $this->expectException(\InvalidArgumentException::class);
         $client->chats()->sendMessage('c', $request);
+    }
+
+    /**
+     * A protected turn that carries attachments is only sent to a server
+     * that advertises, on the same advertisement, the PII service, the
+     * attachment surface and any one protected attachment resolver
+     * (protected text, protected OCR or direct text). A missing feature
+     * refuses the send before any message; it is never downgraded to an
+     * unprotected send.
+     */
+    public function test_protected_turn_with_attachment_requires_the_protected_resolver(): void
+    {
+        $turnId = 'cmpl_01j5abcdefghjkmnpqrstvwxyz';
+        $attachmentId = 'catt_01j5abcdefghjkmnpqrstvwxyz';
+        $request = new ChatMessageRequest('read this', [$attachmentId], anonymize: true);
+
+        $advertisement = static function (array $features): HttpResponse {
+            return new HttpResponse(200, ['X-Envai-Contract-Version' => '3'], (string) json_encode([
+                'protocol_version' => 3,
+                'contract_version' => 3,
+                'supported_contract_versions' => [2, 3],
+                'legacy_v2_mode' => 'historical_reads_replay_only',
+                'features' => $features,
+                'families' => [],
+                'event_types' => [],
+                'tool_kinds' => [],
+            ]));
+        };
+        $accepted = static fn (array $overrides = []): HttpResponse => new HttpResponse(202, ['X-Envai-Contract-Version' => '3'], (string) json_encode([
+            'status' => 'accepted',
+            'turn_id' => $turnId,
+            'attachment_ids' => [$attachmentId],
+            'anonymize' => true,
+            ...$overrides,
+        ]));
+        $clientFor = static function (array $features, HttpResponse $answer) use ($advertisement): array {
+            $transport = new ContractTestTransport;
+            $transport->responses = [$advertisement($features), $answer];
+            $client = new EnvaiClient(new EnvaiConfig(baseUrl: 'https://envai.example', apiKey: new SensitiveString('synthetic')), $transport);
+
+            return [$client, $transport];
+        };
+
+        // Each advertised resolver admits the turn on the same
+        // advertisement as the mandatory PII service and attachment
+        // surface, and the acceptance must confirm protection and the
+        // exact attachment ids.
+        foreach (['chat_attachment_protected_text', 'chat_attachment_ocr_pii', 'chat_attachment_direct_text_pii'] as $resolver) {
+            [$client, $transport] = $clientFor(['pii_anonymization', 'chat_attachments', $resolver], $accepted());
+
+            $result = $client->chats()->sendMessage('cht_01j5abcdefghjkmnpqrstvwxyz', $request, 'idem-protected-attachment');
+
+            self::assertTrue($result->anonymize);
+            self::assertSame($turnId, $result->turnId);
+            // One advertisement and one message: no second capability lookup.
+            self::assertCount(2, $transport->requests);
+            $body = json_decode((string) $transport->requests[1]->body, true, 512, JSON_THROW_ON_ERROR);
+            self::assertTrue($body['anonymize']);
+            self::assertSame([$attachmentId], $body['attachment_ids']);
+            self::assertSame(['idem-protected-attachment'], $transport->requests[1]->headers['idempotency-key']);
+        }
+
+        // An acceptance that drops the anonymize confirmation or changes
+        // the attachment ids is refused for every resolver and is never
+        // retried or downgraded.
+        foreach (['chat_attachment_protected_text', 'chat_attachment_ocr_pii', 'chat_attachment_direct_text_pii'] as $resolver) {
+            foreach ([$accepted(['anonymize' => false]), $accepted(['attachment_ids' => ['catt_01j5abcdefghjkmnpqrstvwxy0']])] as $answer) {
+                [$client, $transport] = $clientFor(['pii_anonymization', 'chat_attachments', $resolver], $answer);
+
+                try {
+                    $client->chats()->sendMessage('cht_01j5abcdefghjkmnpqrstvwxyz', $request, 'idem-protected-attachment');
+                    self::fail('A protected acceptance without matching acknowledgments was accepted for '.$resolver.'.');
+                } catch (ContractCompatibilityException) {
+                    self::assertCount(2, $transport->requests);
+                }
+            }
+        }
+
+        // Without any resolver, or without either mandatory feature, the
+        // turn is refused after the single advertisement read and no
+        // message reaches the wire.
+        foreach ([
+            [['pii_anonymization', 'chat_attachments'], 'Server does not advertise a protected attachment resolver.'],
+            [['chat_attachments', 'chat_attachment_ocr_pii'], 'Server does not advertise pii_anonymization.'],
+            [['pii_anonymization', 'chat_attachment_direct_text_pii'], 'Server does not advertise chat_attachments.'],
+            [['chat_attachment_protected_text'], 'Server does not advertise pii_anonymization.'],
+        ] as [$features, $message]) {
+            $transport = new ContractTestTransport;
+            $transport->responses = [$advertisement($features)];
+            $client = new EnvaiClient(new EnvaiConfig(baseUrl: 'https://envai.example', apiKey: new SensitiveString('synthetic')), $transport);
+
+            try {
+                $client->chats()->sendMessage('cht_01j5abcdefghjkmnpqrstvwxyz', $request, 'idem-protected-attachment');
+                self::fail('A protected turn with an attachment was sent without '.$message);
+            } catch (UnsupportedCapabilityException $exception) {
+                self::assertSame($message, $exception->getMessage());
+            }
+            // Only the advertisement: no message and no unprotected fallback.
+            self::assertCount(1, $transport->requests);
+            self::assertSame('GET', $transport->requests[0]->method);
+        }
     }
 
     public function test_message_model_with_attachments_and_strict_policies(): void

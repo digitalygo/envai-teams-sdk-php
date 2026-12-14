@@ -26,8 +26,11 @@ use Digitalygo\Envai\Exceptions\UnsupportedCapabilityException;
 use Digitalygo\Envai\Exceptions\ValidationException;
 use Digitalygo\Envai\Http\AuthenticationMode;
 use Digitalygo\Envai\Http\Client\EnvelopeMode;
+use Digitalygo\Envai\Http\Client\NegotiationErrorSanitizer;
 use Digitalygo\Envai\Http\Client\RequestExecutor;
 use Digitalygo\Envai\Http\Client\UriResolver;
+use Digitalygo\Envai\Http\JobReadMode;
+use Digitalygo\Envai\Http\JobWaitToken;
 use Digitalygo\Envai\Http\RetrySafety;
 use Digitalygo\Envai\Http\StreamRequest;
 use Digitalygo\Envai\Models\Chat\ApprovalDecisionRequest;
@@ -54,6 +57,7 @@ use Digitalygo\Envai\Models\Chat\RestoreChatRequest;
 use Digitalygo\Envai\Models\Chat\SteerRequest;
 use Digitalygo\Envai\Models\Chat\TaskCancelled;
 use Digitalygo\Envai\Models\Chat\TaskSnapshot;
+use Digitalygo\Envai\Models\Chat\TaskStatus;
 use Digitalygo\Envai\Models\Chat\ToolOutputRequest;
 use Digitalygo\Envai\Models\Chat\TurnAccepted;
 use Digitalygo\Envai\Models\Chat\TurnDictionaryResponse;
@@ -78,12 +82,26 @@ final readonly class ChatsService
 {
     /**
      * Exact ATP v3 turn id shape for the opt-in acceptance: `^cmpl_[0-7][0-9a-hjkmnp-tv-zA-HJKMNP-TV-Z]{25}$`
-     * from Teams commit 6b5c4f7 packages/contracts/openapi.yaml ChatMessageAccepted, with strict `/D`
+     * from Teams commit 942e61b7 packages/contracts/openapi.yaml ChatMessageAccepted, with strict `/D`
      * end anchoring and a case-sensitive `cmpl_` prefix. No existing helper is semantically identical
      * (ReportQuery allows case-insensitive prefixes, ToolRequestVerifier allows arbitrary suffixes),
      * so the literal contract pattern is kept here.
      */
     private const TURN_ID_PATTERN = '/^cmpl_[0-7][0-9a-hjkmnp-tv-zA-HJKMNP-TV-Z]{25}$/D';
+
+    /**
+     * Protected attachment resolvers of a protected turn: protected text,
+     * protected OCR and direct text. Any one advertised resolver admits a
+     * protected turn that carries attachments; they are turn capabilities
+     * of the pinned gateway and never upload modes.
+     *
+     * @var list<string>
+     */
+    private const PROTECTED_ATTACHMENT_RESOLVERS = [
+        'chat_attachment_protected_text',
+        'chat_attachment_ocr_pii',
+        'chat_attachment_direct_text_pii',
+    ];
 
     private TypedRequester $requests;
 
@@ -114,11 +132,56 @@ final readonly class ChatsService
 
     public function requireCapability(string $feature): void
     {
+        $this->requireCapabilities([$feature]);
+    }
+
+    /**
+     * Verifies every named feature against one capability advertisement.
+     *
+     * The advertisement is read once: a protected send that needs several
+     * features must never issue a second capability request.
+     *
+     * @param  list<string>  $features
+     */
+    public function requireCapabilities(array $features): void
+    {
+        $capabilities = $this->advertisedCapabilities();
+        foreach ($features as $feature) {
+            if ($this->contractVersion !== 3 || ! $capabilities->supports($feature)) {
+                throw new UnsupportedCapabilityException('Server does not advertise '.$feature.'.');
+            }
+        }
+    }
+
+    /**
+     * Verifies a protected attachment turn against one advertisement: the
+     * PII service and the attachment surface are mandatory, plus any one
+     * advertised protected attachment resolver. The advertisement is read
+     * once, so every feature is checked against the same answer.
+     */
+    private function requireProtectedAttachmentTurn(): void
+    {
+        $capabilities = $this->advertisedCapabilities();
+        foreach (['pii_anonymization', 'chat_attachments'] as $feature) {
+            if ($this->contractVersion !== 3 || ! $capabilities->supports($feature)) {
+                throw new UnsupportedCapabilityException('Server does not advertise '.$feature.'.');
+            }
+        }
+        foreach (self::PROTECTED_ATTACHMENT_RESOLVERS as $feature) {
+            if ($capabilities->supports($feature)) {
+                return;
+            }
+        }
+
+        throw new UnsupportedCapabilityException('Server does not advertise a protected attachment resolver.');
+    }
+
+    private function advertisedCapabilities(): Capabilities
+    {
         $capabilities = $this->requests->request('GET', '/atp/v3/capabilities', [], null, Capabilities::class, EnvelopeMode::TopLevel);
         assert($capabilities instanceof Capabilities);
-        if ($this->contractVersion !== 3 || ! $capabilities->supports($feature)) {
-            throw new UnsupportedCapabilityException('Server does not advertise '.$feature.'.');
-        }
+
+        return $capabilities;
     }
 
     /**
@@ -141,7 +204,8 @@ final readonly class ChatsService
      * or contract downgrade is attempted. Untrusted error bodies and
      * contexts (including transport and wrong-version failures) are never
      * surfaced: the exception class needed for a verified 404 is preserved
-     * with a fixed message and a sanitized ApiError. A missing capability,
+     * with a fixed message and a sanitized ApiError whose classification
+     * is derived from the HTTP status alone. A missing capability,
      * a wrong-contract response, or a 404 on a route without a known feature
      * remains a capability or contract failure.
      */
@@ -154,6 +218,7 @@ final readonly class ChatsService
             throw new \InvalidArgumentException('Turn id must not be empty.');
         }
 
+        $diagnostic = null;
         try {
             $this->requireCapability('pii_anonymization');
 
@@ -167,7 +232,10 @@ final readonly class ChatsService
                 objectFields: ['dictionary', 'dictionary_delta'],
             );
         } catch (EnvaiException $exception) {
-            throw $this->sanitizeDictionaryError($exception);
+            $diagnostic = self::describeDictionaryError($exception);
+        }
+        if ($diagnostic !== null) {
+            self::raiseDictionaryError($diagnostic);
         }
 
         try {
@@ -200,22 +268,45 @@ final readonly class ChatsService
     }
 
     /**
+     * @return array{status: int, kind: string, retry_after_seconds: ?float}
+     */
+    private static function describeDictionaryError(EnvaiException $exception): array
+    {
+        $diagnostic = NegotiationErrorSanitizer::describe($exception);
+        if ($exception instanceof UnsupportedCapabilityException) {
+            $diagnostic['kind'] = 'unsupported_capability';
+        }
+
+        return $diagnostic;
+    }
+
+    /**
      * Sanitizes a dictionary recovery failure: the untrusted error body and
      * context (including transport and wrong-version failures) are dropped
      * while the exception taxonomy needed for a verified 404 is preserved.
      * HTTP failures are re-mapped from the status alone with a fixed
      * message; transport, capability and contract failures keep their class
      * with a fixed message and no previous chain.
+     *
+     * @param  array{status: int, kind: string, retry_after_seconds: ?float}  $diagnostic
      */
-    private function sanitizeDictionaryError(EnvaiException $exception, bool $isSend = false): EnvaiException
+    private static function raiseDictionaryError(array $diagnostic, bool $isSend = false): never
     {
         $operation = $isSend ? 'Protected send' : 'Dictionary recovery';
-        if ($exception instanceof ApiException) {
-            $status = $exception->httpStatus;
+        $kind = $diagnostic['kind'];
+        if ($kind === NegotiationErrorSanitizer::KIND_HTTP) {
+            $status = $diagnostic['status'];
             if ($status === 0) {
-                return new ProtocolViolationException($operation.' failed.');
+                throw new ProtocolViolationException($operation.' failed.');
             }
             $message = $status === 404 && ! $isSend ? 'Dictionary not found.' : sprintf('%s failed with HTTP %d.', $operation, $status);
+            // The classification is derived from the HTTP status alone. No
+            // returned field decides it: a failed privacy read is not a safe
+            // channel for server text, so the code, message, details and
+            // previous chain of the untrusted envelope never reach the
+            // caller. Only a code the SDK itself declares statically may
+            // ever be surfaced here, and no pinned contract case requires
+            // one on this path.
             $type = match (true) {
                 $status === 401 => 'unauthenticated',
                 $status === 403 => 'access_denied',
@@ -227,9 +318,9 @@ final readonly class ChatsService
                 default => 'invalid_request',
             };
             $apiError = new ApiError($type, null, $message, null, null);
-            $retryAfter = $exception instanceof RateLimitException ? $exception->retryAfterSeconds : null;
+            $retryAfter = $diagnostic['retry_after_seconds'];
 
-            return match (true) {
+            throw match (true) {
                 $status === 402 => new PaymentRequiredException($message, $status, $apiError),
                 $status === 401 => new AuthenticationException($message, $status, $apiError),
                 $status === 403 => new AccessDeniedException($message, $status, $apiError),
@@ -241,23 +332,15 @@ final readonly class ChatsService
                 default => new ApiException($message, $status, $apiError),
             };
         }
-        if ($exception instanceof ContractCompatibilityException) {
-            return new ContractCompatibilityException($operation.' failed due to a contract incompatibility.');
-        }
-        if ($exception instanceof ProtocolVersionException) {
-            return new ProtocolVersionException($operation.' failed due to a protocol version mismatch.');
-        }
-        if ($exception instanceof ProtocolViolationException) {
-            return new ProtocolViolationException($operation.' response is malformed.');
-        }
-        if ($exception instanceof UnsupportedCapabilityException) {
-            return new UnsupportedCapabilityException('Server does not advertise pii_anonymization.');
-        }
-        if ($exception instanceof TransportException) {
-            return new TransportException($isSend ? 'Protected send transport failed.' : 'Dictionary transport failed.');
-        }
 
-        return new ProtocolViolationException($operation.' failed.');
+        throw match ($kind) {
+            NegotiationErrorSanitizer::KIND_CONTRACT => new ContractCompatibilityException($operation.' failed due to a contract incompatibility.'),
+            NegotiationErrorSanitizer::KIND_PROTOCOL_VERSION => new ProtocolVersionException($operation.' failed due to a protocol version mismatch.'),
+            NegotiationErrorSanitizer::KIND_MALFORMED => new ProtocolViolationException($operation.' response is malformed.'),
+            'unsupported_capability' => new UnsupportedCapabilityException('Server does not advertise pii_anonymization.'),
+            NegotiationErrorSanitizer::KIND_TRANSPORT => new TransportException($isSend ? 'Protected send transport failed.' : 'Dictionary transport failed.'),
+            default => new ProtocolViolationException($operation.' failed.'),
+        };
     }
 
     public function startJob(string $chatId, IndependentJobRequest $request): IndependentJobReceipt
@@ -344,6 +427,227 @@ final readonly class ChatsService
         return $result;
     }
 
+    /**
+     * Waits for the final outcome of an independent job started in this chat.
+     *
+     * The dedicated read negotiates `independent_jobs` only; it never
+     * requires `detached_background` and never opens a stream. The snapshot
+     * must confirm the execution identity: the task id must match, the
+     * execution chat must be present and equal to `$chatId`, and the origin
+     * turn must be present and empty. Only the production terminal statuses
+     * (completed, failed, cancelled) are returned as an outcome; an unknown
+     * status is a protocol violation.
+     *
+     * The deadline and a caller cancellation leave the outcome unknown: no
+     * terminal status is reported and no remote cancellation is sent. A
+     * snapshot that arrives after the deadline never becomes an outcome,
+     * and an in-flight read is bounded by the deadline. The same deadline
+     * and caller token own the capability negotiation of the waiter.
+     */
+    public function waitForIndependentJob(
+        string $chatId,
+        string $taskId,
+        float $timeoutSeconds = 120,
+        int $pollIntervalMilliseconds = 1000,
+        ?CancellationToken $token = null,
+    ): TaskSnapshot {
+        self::assertWaitBounds($timeoutSeconds, $pollIntervalMilliseconds);
+
+        return $this->pollJob(
+            $chatId,
+            $taskId,
+            JobReadMode::Independent,
+            $timeoutSeconds,
+            $pollIntervalMilliseconds,
+            $token,
+            static function (TaskSnapshot $snapshot) use ($chatId, $taskId): void {
+                if ($snapshot->taskId !== $taskId || $snapshot->targetChatId !== $chatId || $snapshot->originTurnId !== '') {
+                    throw new ProtocolViolationException('Independent job snapshot changed execution identity.');
+                }
+            },
+        );
+    }
+
+    /**
+     * Waits for the final outcome of a delegated job from its receipt.
+     *
+     * The dedicated read negotiates `delegated_job_lifecycle` only. The
+     * receipt is the authority for the delegated target chat: a snapshot
+     * target that conflicts with the receipt is an identity failure, while a
+     * snapshot that omits `target_chat_id` cannot contradict the receipt and
+     * is accepted. The origin must be nonempty and must match the original
+     * delegation request when the caller still holds it.
+     *
+     * The deadline and a caller cancellation leave the outcome unknown: no
+     * terminal status is reported and no remote cancellation is sent. A
+     * snapshot that arrives after the deadline never becomes an outcome,
+     * and an in-flight read is bounded by the deadline. The same deadline
+     * and caller token own the capability negotiation of the waiter.
+     */
+    public function waitForDelegatedJob(
+        string $chatId,
+        DelegationAccepted $receipt,
+        ?DelegationRequest $request = null,
+        float $timeoutSeconds = 300,
+        int $pollIntervalMilliseconds = 1000,
+        ?CancellationToken $token = null,
+    ): TaskSnapshot {
+        self::assertWaitBounds($timeoutSeconds, $pollIntervalMilliseconds);
+
+        return $this->pollJob(
+            $chatId,
+            $receipt->taskId,
+            JobReadMode::Delegated,
+            $timeoutSeconds,
+            $pollIntervalMilliseconds,
+            $token,
+            static function (TaskSnapshot $snapshot) use ($receipt, $request): void {
+                if ($snapshot->taskId !== $receipt->taskId
+                    || $snapshot->originTurnId === ''
+                    || ($snapshot->targetChatId !== null && $snapshot->targetChatId !== $receipt->targetChatId)
+                    || ($request !== null && $snapshot->originTurnId !== $request->originTurnId)) {
+                    throw new ProtocolViolationException('Task snapshot changed delegated job identity.');
+                }
+            },
+        );
+    }
+
+    /**
+     * Reads one job snapshot through a dedicated read that negotiates the
+     * job capability of `$mode` instead of `detached_background`.
+     *
+     * The optional token bounds the transfer itself: an in-flight read is
+     * aborted as soon as the token is cancelled.
+     */
+    public function readJob(string $chatId, string $taskId, JobReadMode $mode, int $timeoutSeconds = 0, ?CancellationToken $token = null): TaskSnapshot
+    {
+        $requests = $timeoutSeconds > 0
+            ? new TypedRequester($this->executor->withoutRetries(), $this->uris, min($this->connectTimeoutSeconds, $timeoutSeconds), min($this->requestTimeoutSeconds, $timeoutSeconds))
+            : $this->requests;
+
+        $payload = $requests->payload(
+            'GET',
+            $this->requests->resolve('/atp/v3/chats/{chat_id}/tasks/{task_id}', ['chat_id' => $chatId, 'task_id' => $taskId]),
+            [],
+            null,
+            AuthenticationMode::Bearer,
+            RetrySafety::NeverRetry,
+            jobRead: $mode,
+            cancellationToken: $token,
+        );
+
+        return self::jobSnapshot($payload, $mode);
+    }
+
+    /**
+     * Negotiates the job capability of a waiter under the waiter's own
+     * deadline and caller token.
+     *
+     * The advertisement is read once, before the first poll. The read is
+     * bounded by what is left of the deadline and by the caller token, and
+     * an answer that arrives after the deadline or after a cancellation
+     * never starts a polling budget: the wait ends with the remote outcome
+     * unknown, exactly like an expired deadline.
+     */
+    private function requireJobCapability(string $feature, JobWaitToken $wait): void
+    {
+        $seconds = max(1, (int) ceil($wait->remaining()));
+        try {
+            $capabilities = (new TypedRequester(
+                $this->executor->withoutRetries(),
+                $this->uris,
+                min($this->connectTimeoutSeconds, $seconds),
+                min($this->requestTimeoutSeconds, $seconds),
+            ))->request(
+                'GET',
+                '/atp/v3/capabilities',
+                [],
+                null,
+                Capabilities::class,
+                EnvelopeMode::TopLevel,
+                cancellationToken: $wait,
+            );
+            assert($capabilities instanceof Capabilities);
+            if ($this->contractVersion !== 3 || ! $capabilities->supports($feature)) {
+                throw new UnsupportedCapabilityException('Server does not advertise '.$feature.'.');
+            }
+        } catch (\Throwable $exception) {
+            // Custom transports and hydration can fail outside the SDK hierarchy.
+            $wait->throwIfCancelled();
+            throw $exception;
+        }
+        $wait->throwIfCancelled();
+    }
+
+    /**
+     * @param  \Closure(TaskSnapshot): void  $identity
+     */
+    private function pollJob(
+        string $chatId,
+        string $taskId,
+        JobReadMode $mode,
+        float $timeoutSeconds,
+        int $pollIntervalMilliseconds,
+        ?CancellationToken $token,
+        \Closure $identity,
+    ): TaskSnapshot {
+        // One deadline owns the whole wait, the capability negotiation
+        // included: it exists before the advertisement is read, so a late or
+        // cancelled answer can never start a fresh polling budget.
+        $wait = new JobWaitToken($timeoutSeconds, $token);
+        $this->requireJobCapability($mode->value, $wait);
+
+        while (true) {
+            $seconds = max(1, (int) ceil($wait->remaining()));
+            try {
+                $snapshot = $this->readJob($chatId, $taskId, $mode, $seconds, $wait);
+                $identity($snapshot);
+            } catch (\Throwable $exception) {
+                $wait->throwIfCancelled();
+                throw $exception;
+            }
+            $wait->throwIfCancelled();
+            if (in_array($snapshot->status, [TaskStatus::Completed, TaskStatus::Failed, TaskStatus::Cancelled], true)) {
+                return $snapshot;
+            }
+            $until = hrtime(true) / 1e9 + $pollIntervalMilliseconds / 1000;
+            while (($left = $until - hrtime(true) / 1e9) > 0) {
+                usleep((int) min(100000, max(1, min($left, $wait->remaining()) * 1e6)));
+            }
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private static function jobSnapshot(array $payload, JobReadMode $mode): TaskSnapshot
+    {
+        // origin_turn_id is a required field of the snapshot contract: an
+        // omitted origin is never equivalent to an empty origin.
+        if (! array_key_exists('origin_turn_id', $payload)) {
+            throw new ProtocolViolationException($mode === JobReadMode::Independent
+                ? 'origin_turn_id must be present and empty.'
+                : 'origin_turn_id must be present and nonempty.');
+        }
+        $status = $payload['status'] ?? null;
+        if (! is_string($status) || TaskStatus::tryFrom($status) === null) {
+            throw new ProtocolViolationException('unknown task status');
+        }
+
+        try {
+            return TaskSnapshot::fromArray($payload);
+        } catch (\InvalidArgumentException|\ValueError $error) {
+            throw new ProtocolViolationException('Task snapshot payload is malformed.', previous: $error);
+        }
+    }
+
+    private static function assertWaitBounds(float $timeoutSeconds, int $pollIntervalMilliseconds): void
+    {
+        if (! is_finite($timeoutSeconds) || $timeoutSeconds <= 0 || $pollIntervalMilliseconds < 1) {
+            throw new \InvalidArgumentException('Polling bounds must be finite and positive.');
+        }
+    }
+
     public function cancelTask(string $chatId, string $taskId, bool $subtree = false): TaskCancelled
     {
         $result = $this->requests->request(
@@ -390,6 +694,14 @@ final readonly class ChatsService
      * capability lookup. Contract 2 never receives an anonymized send and
      * is never downgraded to an unprotected send.
      *
+     * An opted-in send that carries attachment ids is a protected turn with
+     * a protected attachment: it additionally requires `pii_anonymization`,
+     * the `chat_attachments` surface and any one advertised protected
+     * attachment resolver (`chat_attachment_protected_text`,
+     * `chat_attachment_ocr_pii` or `chat_attachment_direct_text_pii`), all
+     * verified on the same advertisement. The send is never downgraded to
+     * an unprotected one when a feature is missing.
+     *
      * The opt-in protection is enforced here, not only in the transport:
      * the transport classifier can miss a path-prefixed base URL. An
      * opted-in send therefore requires exactly HTTP 202 before the
@@ -406,8 +718,28 @@ final readonly class ChatsService
     public function sendMessage(string $chatId, ChatMessageRequest $request, ?string $idempotencyKey = null): ChatMessageAccepted
     {
         $optIn = $request->anonymize === true;
+        $diagnostic = null;
         if ($optIn) {
-            $this->requireCapability('pii_anonymization');
+            try {
+                if ($request->attachmentIds !== []) {
+                    // A protected turn with attachments needs the PII service,
+                    // the attachment surface and any one protected attachment
+                    // resolver, all on the same advertisement; the pinned
+                    // gateway advertises a resolver only when it is configured.
+                    $this->requireProtectedAttachmentTurn();
+                } else {
+                    $this->requireCapability('pii_anonymization');
+                }
+            } catch (UnsupportedCapabilityException $exception) {
+                // The advertisement decided it: a static diagnostic of the
+                // SDK, rethrown without a previous chain.
+                throw new UnsupportedCapabilityException($exception->getMessage());
+            } catch (EnvaiException $exception) {
+                $diagnostic = NegotiationErrorSanitizer::describe($exception);
+            }
+            if ($diagnostic !== null) {
+                NegotiationErrorSanitizer::raise('Protected send capability negotiation', $diagnostic);
+            }
         }
         try {
             $result = $this->requests->request(
@@ -439,10 +771,13 @@ final readonly class ChatsService
             }
             throw $exception;
         } catch (EnvaiException $exception) {
-            if ($request->dictionary !== null && $request->dictionary !== []) {
-                throw $this->sanitizeDictionaryError($exception, isSend: true);
+            if ($request->dictionary === null || $request->dictionary === []) {
+                throw $exception;
             }
-            throw $exception;
+            $diagnostic = self::describeDictionaryError($exception);
+        }
+        if ($diagnostic !== null) {
+            self::raiseDictionaryError($diagnostic, isSend: true);
         }
 
         /** @var ChatMessageAccepted $result */

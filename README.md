@@ -13,7 +13,7 @@ typed tool calls on restored context. An SDK release does not establish that
 a deployment supports an optional server feature.
 
 The SDK supports the contract snapshots bundled in the repository, pinned to
-backend commit `6b5c4f776d67b10b819a60c6295c6b5889017afb`; optional features also
+backend commit `942e61b745914617d2c146ace2a4b311850729f7`; optional features also
 depend on the server capabilities. See the [documentation index](docs/README.md),
 [examples](docs/EXAMPLES.md), [project resources](docs/project-resources.md) and
 [compatibility and safety guide](docs/CURRENT_SERVER_COMPATIBILITY.md).
@@ -113,7 +113,7 @@ Install tagged releases and review their release notes before upgrading. A `^1.7
 | --- | --- |
 | Published release baseline | Git tag `v1.7.0`, commit `296567d` |
 | This source tree | Unreleased changes on top of `v1.7.0` |
-| Contract snapshots | Backend commit `6b5c4f776d67b10b819a60c6295c6b5889017afb` |
+| Contract snapshots | Backend commit `942e61b745914617d2c146ace2a4b311850729f7` |
 
 The [changelog](CHANGELOG.md) records the source delta.
 
@@ -686,7 +686,7 @@ Turn helpers open their own stream per call, wait for live confirmation, send th
 
 Per-turn model selection is available in release tag `v1.4.0`. This branch
 retains that behavior and refreshes the strict-validation schema to backend
-commit `6b5c4f776d67b10b819a60c6295c6b5889017afb`, including Unicode boundary
+commit `942e61b745914617d2c146ace2a4b311850729f7`, including Unicode boundary
 whitespace rejection. This source pin does not establish a deployed server.
 
 Pass an exact catalog `id` as the appended final argument of `sendMessage()`,

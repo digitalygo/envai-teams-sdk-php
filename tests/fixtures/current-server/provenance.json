@@ -1,22 +1,22 @@
 {
   "repository": "digitalygo/envai-teams",
-  "commit": "6b5c4f776d67b10b819a60c6295c6b5889017afb",
+  "commit": "942e61b745914617d2c146ace2a4b311850729f7",
   "protocol_version": 3,
   "operations": 148,
   "sources": {
     "openapi.yaml": {
       "repository_path": "packages/contracts/openapi.yaml",
       "snapshot_path": "docs/openapi.yaml",
-      "bytes": 510755,
-      "sha256": "e351ef5aa3f9a1dcf1497f3d235f9afce8430ae9017db513b9a70ab8791d9d6e",
-      "git_blob_sha": "e3321fef3e8f3f38613b9be11b0bec13fd48e8e9"
+      "bytes": 528175,
+      "sha256": "0abadb9f0e1ceb1570194fcec8eac71a7ce1678d96c682f2abd65b01afefdb4b",
+      "git_blob_sha": "cd727db3278763f604dd5b485c388136c639c3a5"
     },
     "events.json": {
       "repository_path": "packages/contracts/events.json",
       "snapshot_path": "docs/events.json",
-      "bytes": 75752,
-      "sha256": "fd532eab27151b6cecb0c354aa3bc09a6a08b637cb653e70bf7e21acc99482b7",
-      "git_blob_sha": "5cb4131f1538353e30e54ea27d5ea0c8e3722211"
+      "bytes": 77165,
+      "sha256": "991c54a2a7d3a759b82bd996c43512fb15da29694e705f5fc5a500679c991a1a",
+      "git_blob_sha": "13579bb0e4c3d276c0df8b1254bef1f43e919ff4"
     },
     "wiki.json": {
       "repository_path": "packages/contracts/wiki.json",
@@ -84,7 +84,7 @@
       "origin": "Locally generated schema object/list fidelity cases for compile, sync, persistence, transport and execution; not server traffic."
     }
   },
-  "base_commit": "c907371b252244cf7a2475d6326e90a28da82880",
+  "base_commit": "b01d0fdcad65bf068b45ac57f9bbe7cc3fbf24f5",
   "snapshot_status": "pinned backend commit",
   "shared_fixtures": {
     "failed.json": {

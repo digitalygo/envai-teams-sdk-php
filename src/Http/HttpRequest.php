@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Digitalygo\Envai\Http;
 
+use Digitalygo\Envai\Contracts\CancellationToken;
 use Digitalygo\Envai\Contracts\ResponseBodySink;
 
 /**
@@ -11,6 +12,15 @@ use Digitalygo\Envai\Contracts\ResponseBodySink;
  *
  * Header names are normalized to lowercase and values are stored as a list,
  * so duplicate headers survive. Timeouts are expressed in seconds.
+ *
+ * `jobRead` marks a dedicated job snapshot read: the negotiated transport
+ * then gates the request on that job capability instead of the generic
+ * `detached_background` feature. It never changes the wire request.
+ *
+ * `cancellationToken` bounds the transfer itself: the cURL transport aborts
+ * an in-flight request as soon as the token is cancelled, so a caller
+ * deadline never waits for a stalled response. It never changes the wire
+ * request and no request without a token is affected.
  */
 final readonly class HttpRequest
 {
@@ -32,6 +42,8 @@ final readonly class HttpRequest
         public int $requestTimeoutSeconds = 60,
         public AuthenticationMode $auth = AuthenticationMode::Bearer,
         public RetrySafety $retrySafety = RetrySafety::Safe,
+        public ?JobReadMode $jobRead = null,
+        public ?CancellationToken $cancellationToken = null,
     ) {
         if ($method === '') {
             throw new \InvalidArgumentException('Method must not be empty.');
@@ -99,6 +111,8 @@ final readonly class HttpRequest
             $this->requestTimeoutSeconds,
             $this->auth,
             $this->retrySafety,
+            $this->jobRead,
+            $this->cancellationToken,
         );
     }
 
@@ -125,6 +139,8 @@ final readonly class HttpRequest
             $this->requestTimeoutSeconds,
             $this->auth,
             $this->retrySafety,
+            $this->jobRead,
+            $this->cancellationToken,
         );
     }
 
@@ -140,6 +156,8 @@ final readonly class HttpRequest
             $this->requestTimeoutSeconds,
             $this->auth,
             $this->retrySafety,
+            $this->jobRead,
+            $this->cancellationToken,
         );
     }
 
@@ -155,6 +173,8 @@ final readonly class HttpRequest
             $this->requestTimeoutSeconds,
             $this->auth,
             $this->retrySafety,
+            $this->jobRead,
+            $this->cancellationToken,
         );
     }
 
@@ -170,6 +190,8 @@ final readonly class HttpRequest
             $this->requestTimeoutSeconds,
             $auth,
             $this->retrySafety,
+            $this->jobRead,
+            $this->cancellationToken,
         );
     }
 
@@ -185,6 +207,8 @@ final readonly class HttpRequest
             $this->requestTimeoutSeconds,
             $this->auth,
             $retrySafety,
+            $this->jobRead,
+            $this->cancellationToken,
         );
     }
 
@@ -200,6 +224,8 @@ final readonly class HttpRequest
             $requestTimeoutSeconds,
             $this->auth,
             $this->retrySafety,
+            $this->jobRead,
+            $this->cancellationToken,
         );
     }
 

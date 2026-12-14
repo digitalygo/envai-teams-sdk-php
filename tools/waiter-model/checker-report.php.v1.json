@@ -1,0 +1,164 @@
+{
+  "canonical": {
+    "depth": 10,
+    "edges": 2236,
+    "failures": {},
+    "states": 1616,
+    "witnesses": {
+      "delegated capability cancel-first": [
+        "start_capability",
+        "caller_cancel",
+        "expire",
+        "late:capability"
+      ],
+      "delegated capability tie": [
+        "start_capability",
+        "both",
+        "late:capability"
+      ],
+      "delegated capability timeout-first": [
+        "start_capability",
+        "expire",
+        "caller_cancel",
+        "late:capability"
+      ],
+      "delegated poll cancel-first": [
+        "start_capability",
+        "authorize",
+        "start_poll",
+        "caller_cancel",
+        "expire",
+        "late:completed_ok"
+      ],
+      "delegated poll tie": [
+        "start_capability",
+        "authorize",
+        "start_poll",
+        "both",
+        "late:completed_ok"
+      ],
+      "delegated poll timeout-first": [
+        "start_capability",
+        "authorize",
+        "start_poll",
+        "expire",
+        "caller_cancel",
+        "late:completed_ok"
+      ],
+      "independent capability cancel-first": [
+        "start_capability",
+        "caller_cancel",
+        "expire",
+        "late:capability"
+      ],
+      "independent capability tie": [
+        "start_capability",
+        "both",
+        "late:capability"
+      ],
+      "independent capability timeout-first": [
+        "start_capability",
+        "expire",
+        "caller_cancel",
+        "late:capability"
+      ],
+      "independent poll cancel-first": [
+        "start_capability",
+        "authorize",
+        "start_poll",
+        "caller_cancel",
+        "expire",
+        "late:completed_ok"
+      ],
+      "independent poll tie": [
+        "start_capability",
+        "authorize",
+        "start_poll",
+        "both",
+        "late:completed_ok"
+      ],
+      "independent poll timeout-first": [
+        "start_capability",
+        "authorize",
+        "start_poll",
+        "expire",
+        "caller_cancel",
+        "late:completed_ok"
+      ]
+    }
+  },
+  "checker_sha256": "e6df51b83e3e8f28d730ed6f588b046a106deb514972110219e972ae697ed9dc",
+  "model_sha256": "e03ae4d46feb4aa5966e2399cb43e514fe63f5125bd2a1bdefdd7b7cd9ddd945",
+  "mutants": {
+    "always_cancel": {
+      "depth": 10,
+      "edges": 2236,
+      "failures": {
+        "timeout-first": [
+          "expire",
+          "caller_cancel"
+        ]
+      },
+      "states": 1616
+    },
+    "always_timeout": {
+      "depth": 10,
+      "edges": 2236,
+      "failures": {
+        "cancel-first": [
+          "caller_cancel",
+          "expire"
+        ]
+      },
+      "states": 1616
+    },
+    "replace_with_late_response": {
+      "depth": 10,
+      "edges": 2236,
+      "failures": {
+        "local_only": [
+          "start_capability",
+          "caller_cancel",
+          "late:capability"
+        ]
+      },
+      "states": 1616
+    },
+    "reset_after_negotiation": {
+      "depth": 12,
+      "edges": 4752,
+      "failures": {
+        "local_only": [
+          "start_capability",
+          "spend",
+          "authorize",
+          "expire"
+        ],
+        "original_deadline": [
+          "start_capability",
+          "spend",
+          "authorize"
+        ],
+        "timeout-first": [
+          "start_capability",
+          "spend",
+          "authorize",
+          "expire"
+        ]
+      },
+      "states": 3520
+    },
+    "timeout_on_tie": {
+      "depth": 10,
+      "edges": 2236,
+      "failures": {
+        "tie": [
+          "both"
+        ]
+      },
+      "states": 1616
+    }
+  },
+  "ok": true,
+  "version": "php-stop-order/1.0.0"
+}
