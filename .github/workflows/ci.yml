@@ -43,15 +43,42 @@ jobs:
       - name: Install dependencies
         run: composer install --prefer-dist --no-progress --no-interaction
 
-      - name: Check code style (Pint)
-        run: vendor/bin/pint --test
-
       - name: Static analysis (PHPStan)
         run: vendor/bin/phpstan analyse
 
       - name: Security audit (Composer)
         run: composer audit
         continue-on-error: false
+
+      - name: Validate, install and audit locked Pint and check code style
+        run: |
+          docker info >/dev/null
+          # Official PHP 8.5.13 CLI Alpine, linux/amd64
+          image=docker.io/library/php@sha256:4079f0dc6b75f9dbd64bd0e41aae342795f045645a9dae60536601864e6275b0
+          echo "Pint runtime: $image"
+          docker run --rm -i --platform linux/amd64 --user 65534:65534 \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --volume "$GITHUB_WORKSPACE:/workspace:ro" --workdir /workspace \
+            --env COMPOSER_HOME=/tmp/composer --entrypoint sh "$image" -eu <<'PINT'
+          set -o pipefail
+          php -r 'echo PHP_BINARY, " ", PHP_VERSION, PHP_EOL; exit(PHP_VERSION === "8.5.13" ? 0 : 1);'
+          mkdir /tmp/tools
+          cp .github/php-tools/composer.json .github/php-tools/composer.lock /tmp/tools/
+          cd /tmp/tools
+          curl -fsSL --proto '=https' https://getcomposer.org/download/2.11.4/composer.phar -o /tmp/composer.phar
+          echo '564e8ef1c09f08d3e3244b652e61379ee5153a8ea014debce0490ac9f81ec8de  /tmp/composer.phar' | sha256sum -c -
+          composer() {
+            php /tmp/composer.phar --no-plugins --no-scripts --no-interaction --no-cache "$@"
+          }
+          composer --version --no-ansi | grep -F 'Composer version 2.11.4 '
+          composer validate --strict
+          composer install --prefer-dist --no-progress
+          composer check-platform-reqs
+          composer audit --locked
+          echo '15483173c57293f47024f530f8950f60379edaa7483404bfe9767fdc7e93ef38  vendor/laravel/pint/builds/pint' | sha256sum -c -
+          cd /workspace
+          php /tmp/tools/vendor/laravel/pint/builds/pint --test --cache-file=/tmp/pint.cache
+          PINT
 
   test:
     name: Tests (PHP ${{ matrix.php-version }})

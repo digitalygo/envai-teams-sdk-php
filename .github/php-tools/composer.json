@@ -1,0 +1,12 @@
+{
+    "name": "digitalygo/envai-teams-sdk-php-tools",
+    "description": "Isolated formatting tools for the PHP SDK.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": "^8.3"
+    },
+    "require-dev": {
+        "laravel/pint": "1.32.4"
+    }
+}

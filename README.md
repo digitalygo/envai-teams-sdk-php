@@ -861,14 +861,22 @@ Core tests can use the in-memory stores directly: `InMemorySyncStateStore` for s
 
 ## Development
 
-From a source checkout:
+The SDK supports PHP 8.2. Pint requires PHP 8.3 or later and has its own
+lockfile. From a source checkout, use PHP 8.3 or later for the full check:
 
 ```bash
 composer install
 composer validate --strict
+composer --working-dir=.github/php-tools install
+composer --working-dir=.github/php-tools audit
 composer check
 composer audit
 ```
+
+If an existing checkout still locks Pint in the root `composer.lock`, run
+`composer update laravel/pint` at the root to remove it from that lockfile.
+Run `composer fix` to apply formatting. On PHP 8.2, skip both `php-tools`
+commands and run `composer stan` and `composer test` instead of `composer check`.
 
 `composer check` runs formatting checks, static analysis and PHPUnit. Database
 contract tests use the explicitly configured `ENVAI_TEST_MYSQL_*` and
