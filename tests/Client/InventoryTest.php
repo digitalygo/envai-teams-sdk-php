@@ -54,7 +54,7 @@ final class InventoryTest extends TestCase
 
     public function test_full_server_contract_and_sdk_subset_sizes_are_explicit(): void
     {
-        $this->assertCount(148, self::openApiOperations());
+        $this->assertCount(150, self::openApiOperations());
         $this->assertCount(93, OperationInventory::OPERATIONS);
     }
 
@@ -94,7 +94,7 @@ final class InventoryTest extends TestCase
 
     public function test_human_admin_and_financial_operations_are_not_sdk_capabilities(): void
     {
-        foreach (['createCompany', 'getCompanyUsage', 'getProjectSpendLimit', 'updateProjectSpendLimit', 'deleteProject', 'deleteCompany', 'login', 'logout', 'inviteCompanyMember'] as $operationId) {
+        foreach (['createCompany', 'getCompanyUsage', 'getProjectSpendLimit', 'updateProjectSpendLimit', 'deleteProject', 'deleteCompany', 'login', 'logout', 'inviteCompanyMember', 'listImageGenerations', 'getImageGenerationHistory'] as $operationId) {
             $this->assertArrayHasKey($operationId, self::openApiOperations());
             $this->assertArrayNotHasKey($operationId, OperationInventory::OPERATIONS, sprintf('Human/financial operation "%s" must stay out of the SDK subset.', $operationId));
         }

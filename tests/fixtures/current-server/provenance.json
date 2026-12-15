@@ -1,15 +1,15 @@
 {
   "repository": "digitalygo/envai-teams",
-  "commit": "942e61b745914617d2c146ace2a4b311850729f7",
+  "commit": "3d0ea93c37c311d37311a352781117978d7c27b7",
   "protocol_version": 3,
-  "operations": 148,
+  "operations": 150,
   "sources": {
     "openapi.yaml": {
       "repository_path": "packages/contracts/openapi.yaml",
       "snapshot_path": "docs/openapi.yaml",
-      "bytes": 528175,
-      "sha256": "0abadb9f0e1ceb1570194fcec8eac71a7ce1678d96c682f2abd65b01afefdb4b",
-      "git_blob_sha": "cd727db3278763f604dd5b485c388136c639c3a5"
+      "bytes": 535839,
+      "sha256": "11015f276ac49f3b2c920c4ab2436a383c550d681c28a2fb5df91c8f64242091",
+      "git_blob_sha": "7cd8ea4b1280b00bf4f99355c7538e755cff1747"
     },
     "events.json": {
       "repository_path": "packages/contracts/events.json",
@@ -60,7 +60,7 @@
     },
     "operations.json": {
       "snapshot_path": "tests/fixtures/current-server/operations.json",
-      "sha256": "a71fc9338736f3e153f0d8bbcce7fd0c97ad12856dcf3b9e9a2878997d9b6dae",
+      "sha256": "ff9d316edea344e611ce523598513eb865b2b48ce21666e8e1e9b2edd19ab9be",
       "origin": "Derived operation and authentication inventory from the pinned OpenAPI snapshot."
     },
     "signatures.json": {

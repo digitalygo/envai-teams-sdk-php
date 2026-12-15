@@ -372,6 +372,12 @@
     "authenticated": false
   },
   {
+    "id": "listImageGenerations",
+    "method": "GET",
+    "path": "/images/generations",
+    "authenticated": true
+  },
+  {
     "id": "createImageGeneration",
     "method": "POST",
     "path": "/images/generations",
@@ -381,6 +387,12 @@
     "id": "getImageGeneration",
     "method": "GET",
     "path": "/images/generations/{record}",
+    "authenticated": true
+  },
+  {
+    "id": "getImageGenerationHistory",
+    "method": "GET",
+    "path": "/images/history/{record}",
     "authenticated": true
   },
   {
