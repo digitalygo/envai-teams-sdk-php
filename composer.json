@@ -16,7 +16,6 @@
         "symfony/yaml": "^7.4 || ^8.0"
     },
     "require-dev": {
-        "laravel/pint": "^1.27",
         "phpstan/phpstan": "^2.1",
         "phpunit/phpunit": "^11.5"
     },
@@ -47,9 +46,9 @@
     "scripts": {
         "test": "phpunit",
         "stan": "phpstan analyse",
-        "fix": "pint",
+        "fix": "@php .github/php-tools/vendor/bin/pint",
         "check": [
-            "pint --test",
+            "@php .github/php-tools/vendor/bin/pint --test",
             "phpstan analyse",
             "phpunit"
         ]

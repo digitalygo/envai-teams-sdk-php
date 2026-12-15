@@ -17,19 +17,23 @@ use Digitalygo\Envai\Streaming\Atp\MessageSender;
  */
 final readonly class ChatsMessageSender implements MessageSender
 {
-    /** @param list<string> $attachmentIds */
+    /**
+     * @param  list<string>  $attachmentIds
+     * @param  array<string, string>|null  $dictionary
+     */
     public function __construct(
         private readonly ChatsService $chats,
         private array $attachmentIds = [],
         private ?string $idempotencyKey = null,
         private ?bool $strictModel = null,
         private ?string $model = null,
-        private bool $anonymize = false,
+        private ?bool $anonymize = null,
+        #[\SensitiveParameter] private ?array $dictionary = null,
     ) {}
 
     public function send(string $chatId, string $message): ChatMessageAccepted
     {
-        $accepted = $this->chats->sendMessage($chatId, new ChatMessageRequest($message, $this->attachmentIds, $this->strictModel, $this->model, $this->anonymize), $this->idempotencyKey);
+        $accepted = $this->chats->sendMessage($chatId, new ChatMessageRequest($message, $this->attachmentIds, $this->strictModel, $this->model, $this->anonymize, $this->dictionary), $this->idempotencyKey);
 
         // This helper drives automatic streaming/wait: when the caller
         // itself chose anonymize=true, the typed acknowledgment must
@@ -38,7 +42,7 @@ final readonly class ChatsMessageSender implements MessageSender
         // wire contract. ChatsService::sendMessage already enforces
         // this for direct callers; this is a second check for the
         // streaming/wait path. A false/default choice is unaffected.
-        if ($this->anonymize && $accepted->anonymize !== true) {
+        if ($this->anonymize === true && $accepted->anonymize !== true) {
             throw new ContractCompatibilityException('Anonymized message acceptance did not confirm anonymize=true.');
         }
 

@@ -18,6 +18,12 @@ use Digitalygo\Envai\Http\StreamRequest;
  * aborted with CURLE_ABORTED_BY_CALLBACK when the progress hook notices a
  * cancelled token; clean EOF (server close) yields null from read().
  *
+ * A rejected (errored status) answer may be capped in the receive callback
+ * itself through limitRejectedBody(): the transfer is aborted as soon as the
+ * cap would be crossed, so an errored answer is never buffered beyond it and
+ * an incomplete answer is never handed out for classification. A successful
+ * stream is never capped.
+ *
  * The connection is not thread-safe and must be consumed from a single
  * execution context. The consumer owns the lifecycle and must call close();
  * the destructor is a fallback only.
@@ -42,6 +48,15 @@ final class CurlEventStreamConnection implements EventStreamConnection
 
     private bool $eof = false;
 
+    /** Strict cap of the bytes accepted for a rejected answer, when armed. */
+    private ?int $rejectedBodyCap = null;
+
+    /** True once a rejected answer crossed that cap and was abandoned. */
+    private bool $rejectedBodyOverflowed = false;
+
+    /** Bytes accepted by the receive callback so far. */
+    private int $receivedBytes = 0;
+
     /**
      * @param  array<int|string, mixed>  $options  Static options from CurlOptionsBuilder.
      */
@@ -58,7 +73,22 @@ final class CurlEventStreamConnection implements EventStreamConnection
             return strlen($line);
         };
         $options[CURLOPT_WRITEFUNCTION] = function (\CurlHandle $handle, string $chunk): int {
+            // The rejection is read from the authoritative status of the
+            // transfer, which is already known when the first body byte
+            // arrives, so the cap is decided before any byte is appended to
+            // the buffer and never depends on the state of the header
+            // collector.
+            if ($this->rejectedBodyCap !== null && $this->isRejected($handle) && $this->receivedBytes + strlen($chunk) > $this->rejectedBodyCap) {
+                // The strict cap lives in the receive callback: an errored
+                // answer is never buffered beyond it, and the abandoned
+                // transfer is never drained as a complete answer.
+                $this->rejectedBodyOverflowed = true;
+
+                return 0; // abort the transfer
+            }
+
             $this->buffer .= $chunk;
+            $this->receivedBytes += strlen($chunk);
 
             return strlen($chunk);
         };
@@ -103,6 +133,104 @@ final class CurlEventStreamConnection implements EventStreamConnection
 
             if ($this->eof && $this->buffer === '') {
                 return null;
+            }
+
+            if ($this->token()?->isCancelled() === true) {
+                $this->cancel();
+
+                return null;
+            }
+
+            $this->select();
+        }
+    }
+
+    /**
+     * Arms the strict receive cap of a rejected (errored status) answer.
+     *
+     * The cap is enforced in the receive callback as soon as the response
+     * status is known to be an error, so it also bounds the bytes that
+     * arrive while the headers are still being awaited. It never applies to
+     * a successful stream.
+     */
+    public function limitRejectedBody(int $maxBytes): void
+    {
+        if ($maxBytes < 1) {
+            throw new \InvalidArgumentException('maxBytes must be a positive integer.');
+        }
+
+        $this->rejectedBodyCap = $maxBytes;
+    }
+
+    /** Bytes accepted by the receive callback so far. */
+    public function receivedBytes(): int
+    {
+        return $this->receivedBytes;
+    }
+
+    /**
+     * Drains the response body for local classification, strictly bounded in
+     * both bytes and wall clock.
+     *
+     * Used by CurlTransport::open() for a rejected stream, where the body
+     * may only be used when the answer arrived complete and promptly. The
+     * body is returned only when the transfer completed within both bounds;
+     * null is returned when the byte cap, the time bound, cancellation or a
+     * transfer error ended the drain first, so an incomplete answer is never
+     * handed out. The connection is left for the caller to close.
+     */
+    public function drainBody(int $maxBytes, float $maxSeconds): ?string
+    {
+        if ($maxBytes < 1) {
+            throw new \InvalidArgumentException('maxBytes must be a positive integer.');
+        }
+
+        $deadline = microtime(true) + max(0.0, $maxSeconds);
+        $body = '';
+
+        while (true) {
+            if ($this->token()?->isCancelled() === true || $this->closed || $this->cancelled) {
+                return null;
+            }
+
+            // An answer that crossed the receive cap was abandoned: its
+            // prefix is never truncated into a classification.
+            if ($this->rejectedBodyOverflowed) {
+                return null;
+            }
+
+            if ($this->buffer !== '') {
+                $chunk = substr($this->buffer, 0, $maxBytes - strlen($body));
+                $this->buffer = substr($this->buffer, strlen($chunk));
+                $body .= $chunk;
+
+                if (strlen($body) >= $maxBytes) {
+                    return null; // beyond the cap: the answer is not small
+                }
+
+                continue;
+            }
+
+            if ($this->eof) {
+                return $body; // the transfer completed: the body is complete
+            }
+
+            if (microtime(true) >= $deadline) {
+                return null; // the answer did not arrive promptly
+            }
+
+            try {
+                $this->pumpOnce();
+            } catch (TransportException) {
+                return null; // a broken answer is never classified
+            }
+
+            if ($this->cancelled || $this->rejectedBodyOverflowed) {
+                return null;
+            }
+
+            if ($this->eof && $this->buffer === '') {
+                return $body;
             }
 
             if ($this->token()?->isCancelled() === true) {
@@ -233,6 +361,11 @@ final class CurlEventStreamConnection implements EventStreamConnection
         if ($this->easy !== null) {
             $this->statusCode = curl_getinfo($this->easy, CURLINFO_RESPONSE_CODE);
         }
+        if ($this->statusCode === 0) {
+            // An answer abandoned by the receive cap may not report a
+            // response code through cURL any more: the header block does.
+            $this->statusCode = $this->collector->status() ?? 0;
+        }
     }
 
     /**
@@ -294,8 +427,37 @@ final class CurlEventStreamConnection implements EventStreamConnection
                 continue;
             }
 
+            if ($errno === CURLE_WRITE_ERROR && $this->rejectedBodyOverflowed) {
+                // The receive callback refused an errored answer beyond its
+                // cap: the transfer ends without an error so the rejection
+                // stays a status-only classification.
+                $this->eof = true;
+
+                continue;
+            }
+
             throw $this->transferError($errno);
         }
+    }
+
+    /**
+     * Whether the answer of the transfer was rejected.
+     *
+     * The status cURL reports for the transfer is authoritative: it is the
+     * status the transport classifies the answer with, so the cap never
+     * depends on the intermediate state of the header collector, whose block
+     * may still be uncertain while a final status line is read. The
+     * collected block is consulted only while cURL reports no status at all.
+     */
+    private function isRejected(\CurlHandle $handle): bool
+    {
+        $status = curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+
+        if ($status === 0) {
+            $status = $this->collector->status() ?? 0;
+        }
+
+        return $status >= 400;
     }
 
     private function select(): void

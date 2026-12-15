@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Digitalygo\Envai\Client\Internal;
 
+use Digitalygo\Envai\Contracts\CancellationToken;
 use Digitalygo\Envai\Contracts\ResponseBodySink;
 use Digitalygo\Envai\Exceptions\AccessDeniedException;
 use Digitalygo\Envai\Exceptions\ApiException;
@@ -25,6 +26,7 @@ use Digitalygo\Envai\Http\Client\UriResolver;
 use Digitalygo\Envai\Http\DownloadResult;
 use Digitalygo\Envai\Http\HttpRequest;
 use Digitalygo\Envai\Http\HttpResponse;
+use Digitalygo\Envai\Http\JobReadMode;
 use Digitalygo\Envai\Http\MultipartBody;
 use Digitalygo\Envai\Http\RetrySafety;
 use Digitalygo\Envai\Models\Common\ApiError;
@@ -102,6 +104,7 @@ final readonly class TypedRequester
      *
      * @param  array<string, mixed>  $query
      * @param  class-string<ArrayHydratable>  $class
+     * @param  array<string, string>  $headers
      */
     public function request(
         string $method,
@@ -114,8 +117,11 @@ final readonly class TypedRequester
         RetrySafety $retry = RetrySafety::Safe,
         ?string $idempotencyKey = null,
         ?int $expectedStatus = null,
+        array $headers = [],
+        ?JobReadMode $jobRead = null,
+        ?CancellationToken $cancellationToken = null,
     ): object {
-        $response = $this->execute($this->build($method, $this->uris->api($path, $query), $body, $auth, $retry, idempotencyKey: $idempotencyKey), $expectedStatus);
+        $response = $this->execute($this->build($method, $this->uris->api($path, $query), $body, $auth, $retry, idempotencyKey: $idempotencyKey, headers: $headers, jobRead: $jobRead, cancellationToken: $cancellationToken), $expectedStatus);
 
         return match ($mode) {
             EnvelopeMode::Envelope => $this->codec->decodeEnvelopeInto((string) $response->body, $class),
@@ -193,6 +199,7 @@ final readonly class TypedRequester
      *
      * @param  array<string, mixed>  $query
      * @param  list<string>  $objectFields
+     * @param  array<string, string>  $headers
      * @return array<string, mixed>
      */
     public function payload(
@@ -204,8 +211,11 @@ final readonly class TypedRequester
         RetrySafety $retry = RetrySafety::Safe,
         ?int $expectedStatus = null,
         array $objectFields = [],
+        array $headers = [],
+        ?JobReadMode $jobRead = null,
+        ?CancellationToken $cancellationToken = null,
     ): array {
-        $response = $this->execute($this->build($method, $this->uris->api($path, $query), $body, $auth, $retry), $expectedStatus);
+        $response = $this->execute($this->build($method, $this->uris->api($path, $query), $body, $auth, $retry, headers: $headers, jobRead: $jobRead, cancellationToken: $cancellationToken), $expectedStatus);
 
         if ($objectFields === []) {
             try {
@@ -306,6 +316,9 @@ final readonly class TypedRequester
         return $this->executor->sendStreaming($this->build($method, $this->uris->api($path, $query), $body, $auth, $retry, $sink));
     }
 
+    /**
+     * @param  array<string, string>  $headers
+     */
     private function build(
         string $method,
         string $url,
@@ -314,21 +327,48 @@ final readonly class TypedRequester
         RetrySafety $retry,
         ?ResponseBodySink $sink = null,
         ?string $idempotencyKey = null,
+        array $headers = [],
+        ?JobReadMode $jobRead = null,
+        ?CancellationToken $cancellationToken = null,
     ): HttpRequest {
         $encoded = $this->codec->encodeRequestBody($body);
-        $headers = array_merge($encoded !== null ? ['content-type' => 'application/json'] : [], self::idempotencyHeaders($idempotencyKey));
+        $merged = array_merge($encoded !== null ? ['content-type' => 'application/json'] : [], self::idempotencyHeaders($idempotencyKey), self::validatedHeaders($headers));
 
         return new HttpRequest(
             $method,
             $url,
-            $headers,
+            $merged,
             $encoded,
             $sink,
             $this->connectTimeoutSeconds,
             $this->requestTimeoutSeconds,
             $auth,
             $retry,
+            $jobRead,
+            $cancellationToken,
         );
+    }
+
+    /**
+     * Validates explicitly requested headers: a name must be an HTTP token
+     * and a value must be a single-line string, so a caller can never
+     * inject a header or smuggle a second request line.
+     *
+     * @param  array<string, string>  $headers
+     * @return array<string, string>
+     */
+    private static function validatedHeaders(array $headers): array
+    {
+        foreach ($headers as $name => $value) {
+            if (preg_match('/^[!#$%&\'*+.^_`|~0-9A-Za-z-]+$/D', $name) !== 1) {
+                throw new \InvalidArgumentException('Request header names must be HTTP tokens.');
+            }
+            if (str_contains($value, "\r") || str_contains($value, "\n")) {
+                throw new \InvalidArgumentException('Request header values must be single-line strings.');
+            }
+        }
+
+        return $headers;
     }
 
     /** @return array<string, string> */

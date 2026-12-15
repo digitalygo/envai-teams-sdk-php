@@ -26,10 +26,12 @@ use Digitalygo\Envai\Http\HttpResponse;
 use Digitalygo\Envai\Models\Chat\ChatDictionaryResponse;
 use Digitalygo\Envai\Models\Chat\ChatMessageRequest;
 use Digitalygo\Envai\Models\Chat\TurnDictionaryResponse;
+use Digitalygo\Envai\Models\Json\JsonObject;
 use Digitalygo\Envai\Tests\Http\Client\RecordingLogger;
 use Digitalygo\Envai\Tests\Streaming\Atp\FakeEventStreamConnection;
 use Digitalygo\Envai\Tests\Streaming\Fixtures;
 use Digitalygo\Envai\Tests\Wiki\ContractTestTransport;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 final class AnonymizationRecoveryTest extends TestCase
@@ -106,6 +108,85 @@ final class AnonymizationRecoveryTest extends TestCase
         return new HttpResponse(200, $headers, json_encode(['protocol_version' => 3, 'contract_version' => 3, 'supported_contract_versions' => [2, 3], 'legacy_v2_mode' => 'historical_reads_replay_only', 'features' => $features, 'families' => [], 'event_types' => [], 'tool_kinds' => []]));
     }
 
+    public function test_seed_dictionary_is_sent_on_direct_and_streaming_entry_points(): void
+    {
+        foreach (['sendMessage', 'sendAndStream', 'sendAndWait'] as $method) {
+            $transport = new FakeTransport;
+            $transport->connection = FakeEventStreamConnection::fromEnvelopes([Fixtures::ping(), ...self::validTurnEnvelopes()]);
+            $transport->queueResponse($this->capabilities());
+            $transport->queueResponse(new HttpResponse(202, [], json_encode(['status' => 'accepted', 'turn_id' => self::TURN, 'anonymize' => true], JSON_THROW_ON_ERROR)));
+            $client = new EnvaiClient(new EnvaiConfig(baseUrl: 'https://envai.example', apiKey: new SensitiveString('synthetic'), strictValidation: true), $transport);
+            $result = $client->chat(self::WORKSPACE, self::CHAT)->$method('test message', anonymize: true, dictionary: ['[CITY_1]' => 'Fictional City']);
+            if ($result instanceof \Generator) {
+                iterator_to_array($result);
+            }
+            $requests = array_values(array_filter($transport->requests, static fn ($request): bool => $request->method === 'POST'));
+            self::assertCount(1, $requests, $method);
+            self::assertSame(['message' => 'test message', 'anonymize' => true, 'dictionary' => ['[CITY_1]' => 'Fictional City']], json_decode($requests[0]->body, true, 512, JSON_THROW_ON_ERROR));
+        }
+    }
+
+    public function test_seed_dictionary_requires_opt_in_and_is_validated_before_the_stream_opens(): void
+    {
+        foreach ([[false, ['[CITY_1]' => 'Fictional City']], [null, ['[CITY_1]' => 'Fictional City']], [true, ['invalid' => 'Fictional City']]] as [$anonymize, $dictionary]) {
+            $transport = new FakeTransport;
+            $client = new EnvaiClient(new EnvaiConfig(baseUrl: 'https://envai.example', apiKey: new SensitiveString('synthetic')), $transport);
+            try {
+                iterator_to_array($client->chat(self::WORKSPACE, self::CHAT)->sendAndStream('test message', anonymize: $anonymize, dictionary: $dictionary));
+                self::fail('Invalid dictionary accepted.');
+            } catch (\InvalidArgumentException $exception) {
+                self::assertStringNotContainsString('Fictional City', $exception->getMessage());
+            }
+            self::assertSame([], $transport->requests);
+            self::assertSame([], $transport->streamRequests);
+        }
+        self::assertSame('{"message":"test message","dictionary":{}}', json_encode(new JsonObject((new ChatMessageRequest('test message', dictionary: []))->toArray()), JSON_THROW_ON_ERROR));
+    }
+
+    public function test_seed_dictionary_without_opt_in_never_reaches_the_wire(): void
+    {
+        // The argument combination is refused locally: no message, no
+        // capability preflight and no dictionary value is transmitted.
+        $transport = new FakeTransport;
+        $client = new EnvaiClient(new EnvaiConfig(baseUrl: 'https://envai.example', apiKey: new SensitiveString('synthetic')), $transport);
+
+        try {
+            $client->chats()->sendMessage(self::CHAT, new ChatMessageRequest('test message', dictionary: ['[CITY_1]' => 'Fictional City']));
+            self::fail('The unprotected dictionary send was not refused.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertStringContainsString('a dictionary requires anonymize=true', strtolower($exception->getMessage()));
+            self::assertStringNotContainsString('Fictional City', $exception->getMessage());
+        }
+        self::assertSame([], $transport->requests);
+        self::assertSame([], $transport->streamRequests);
+    }
+
+    public function test_seed_dictionary_is_not_echoed_by_transport_or_api_failures(): void
+    {
+        $logger = new RecordingLogger;
+        foreach ([false, true] as $isTransportFailure) {
+            $transport = new FakeTransport;
+            $transport->queueResponse($this->capabilities());
+            if ($isTransportFailure) {
+                $transport->queueException(new TransportException(self::SENTINEL));
+            } else {
+                $transport->queueResponse(new HttpResponse(422, [], json_encode(['error' => ['type' => 'validation_error', 'message' => self::SENTINEL]], JSON_THROW_ON_ERROR)));
+            }
+            $client = new EnvaiClient(new EnvaiConfig(baseUrl: 'https://envai.example', apiKey: new SensitiveString('synthetic')), $transport, logger: $logger);
+            try {
+                $client->chat(self::WORKSPACE, self::CHAT)->sendMessage('test message', anonymize: true, dictionary: ['[CITY_1]' => self::SENTINEL]);
+                self::fail('Failed protected send unexpectedly succeeded.');
+            } catch (ValidationException|TransportException $exception) {
+                self::assertStringNotContainsString(self::SENTINEL, $exception->getMessage());
+                self::assertNull($exception->getPrevious());
+            }
+            self::assertCount(1, array_filter($transport->requests, static fn ($request): bool => $request->method === 'POST'));
+        }
+        foreach ($logger->records as $record) {
+            self::assertStringNotContainsString(self::SENTINEL, (string) $record['message']);
+        }
+    }
+
     public function test_recover_chat_dictionary_snapshot(): void
     {
         $transport = new FakeTransport;
@@ -122,6 +203,51 @@ final class AnonymizationRecoveryTest extends TestCase
         self::assertSame('GET', $request->method);
         self::assertStringEndsWith('/atp/v3/chats/'.self::CHAT.'/dictionary', parse_url($request->uri, PHP_URL_PATH));
         self::assertSame('', (string) parse_url($request->uri, PHP_URL_QUERY));
+    }
+
+    public function test_private_dictionary_404_is_classified_from_the_status_alone(): void
+    {
+        // Two different 404 envelopes must surface as the same sanitized
+        // failure: no returned field may decide the classification and no
+        // raw code, message or details may reach the caller.
+        $bodies = [
+            ['error' => ['type' => 'not_found', 'message' => 'dictionary not found']],
+            ['error' => ['type' => 'validation_error', 'message' => 'scope is not visible', 'code' => 'dictionary_scope_denied', 'details' => ['chat_id' => self::CHAT, 'note' => self::SENTINEL]]],
+        ];
+        $surfaced = [];
+        foreach ($bodies as $body) {
+            $transport = new FakeTransport;
+            $client = $this->client($transport);
+            $transport->queueResponse(new HttpResponse(404, ['content-type' => ['application/json']], json_encode($body)));
+
+            try {
+                $client->chats()->recoverDictionary(self::CHAT);
+                self::fail('A private dictionary 404 was accepted.');
+            } catch (ApiException $exception) {
+                $surfaced[] = [
+                    $exception::class,
+                    $exception->httpStatus,
+                    $exception->apiError?->type,
+                    $exception->apiError?->code,
+                    $exception->apiError?->message,
+                    $exception->apiError?->details,
+                    $exception->apiError?->extra,
+                    $exception->getMessage(),
+                    (string) json_encode($exception->context()),
+                    $exception->getPrevious(),
+                ];
+            }
+        }
+
+        self::assertSame($surfaced[0], $surfaced[1], 'The classification depends on a returned field.');
+        self::assertSame(NotFoundException::class, $surfaced[0][0]);
+        self::assertSame(404, $surfaced[0][1]);
+        self::assertSame('not_found', $surfaced[0][2]);
+        self::assertNull($surfaced[0][3], 'A raw error code was surfaced.');
+        self::assertNull($surfaced[0][5], 'Raw error details were surfaced.');
+        self::assertNull($surfaced[0][6], 'Raw envelope fields were surfaced.');
+        self::assertNull($surfaced[0][9], 'The untrusted failure was chained.');
+        self::assertStringNotContainsString(self::SENTINEL, (string) json_encode($surfaced[0]));
     }
 
     public function test_recover_turn_dictionary_delta(): void
@@ -374,7 +500,7 @@ final class AnonymizationRecoveryTest extends TestCase
         self::assertInstanceOf(TurnDictionaryResponse::class, $result);
     }
 
-    public function test_send_message_wire_always_emits_anonymize_for_three_cases(): void
+    public function test_send_message_wire_emits_anonymize_only_for_an_explicit_choice(): void
     {
         foreach ([[null, false], [false, false], [true, true]] as [$given, $expected]) {
             $transport = new FakeTransport;
@@ -387,8 +513,12 @@ final class AnonymizationRecoveryTest extends TestCase
 
             self::assertSame($expected ? true : null, $accepted->anonymize);
             $body = json_decode((string) end($transport->requests)->body, true, 512, JSON_THROW_ON_ERROR);
-            self::assertSame($expected, $body['anonymize']);
-            self::assertArrayHasKey('anonymize', $body);
+            if ($given === null) {
+                self::assertArrayNotHasKey('anonymize', $body);
+            } else {
+                self::assertSame($expected, $body['anonymize']);
+                self::assertArrayHasKey('anonymize', $body);
+            }
         }
     }
 
@@ -479,7 +609,11 @@ final class AnonymizationRecoveryTest extends TestCase
             self::assertNull($accepted->anonymize);
             self::assertStringContainsString('/proxy/api/v1/atp/v3/chats/'.self::CHAT.'/messages', $transport->requests[1]->uri);
             $body = json_decode((string) end($transport->requests)->body, true, 512, JSON_THROW_ON_ERROR);
-            self::assertSame(false, $body['anonymize']);
+            if ($given === null) {
+                self::assertArrayNotHasKey('anonymize', $body);
+            } else {
+                self::assertSame(false, $body['anonymize']);
+            }
         }
     }
 
@@ -560,7 +694,11 @@ final class AnonymizationRecoveryTest extends TestCase
             self::assertNull($accepted->anonymize);
             self::assertCount(2, $transport->requests);
             $body = json_decode((string) end($transport->requests)->body, true, 512, JSON_THROW_ON_ERROR);
-            self::assertSame(false, $body['anonymize']);
+            if ($given === null) {
+                self::assertArrayNotHasKey('anonymize', $body);
+            } else {
+                self::assertSame(false, $body['anonymize']);
+            }
         }
     }
 
@@ -704,6 +842,42 @@ final class AnonymizationRecoveryTest extends TestCase
         $client = new EnvaiClient(new EnvaiConfig(baseUrl: 'https://envai.example', apiKey: new SensitiveString('synthetic')), $transport);
         $result = $client->chat(self::WORKSPACE, self::CHAT)->sendAndWait('hi');
         self::assertSame(Fixtures::TURN_ID, $result->turnId);
+    }
+
+    #[TestWith(['preflight', 'Protected send capability negotiation transport failed.'])]
+    #[TestWith(['post', 'Protected send transport failed.'])]
+    #[TestWith(['dictionary', 'Dictionary transport failed.'])]
+    public function test_private_failure_trace_does_not_retain_the_original_exception(string $stage, string $message): void
+    {
+        $transport = new ContractTestTransport;
+        if ($stage !== 'preflight') {
+            $transport->responses[] = $this->capabilities();
+        }
+        $transport->responses[] = new TransportException(self::SENTINEL, ['marker' => self::SENTINEL]);
+        $client = new EnvaiClient(new EnvaiConfig(baseUrl: 'https://envai.example', apiKey: new SensitiveString('synthetic'), contractVersion: 3), $transport);
+
+        $previous = ini_set('zend.exception_ignore_args', '0');
+        try {
+            if ($stage === 'dictionary') {
+                $client->chats()->recoverDictionary(self::CHAT);
+            } else {
+                $client->chats()->sendMessage(self::CHAT, new ChatMessageRequest('hello', anonymize: true, dictionary: ['[CITY_1]' => 'Fictional City']));
+            }
+            self::fail('Expected a sanitized transport failure.');
+        } catch (TransportException $error) {
+            self::assertSame($message, $error->getMessage());
+            self::assertSame([], $error->context());
+            self::assertNull($error->getPrevious());
+            foreach ($error->getTrace() as $frame) {
+                foreach ($frame['args'] ?? [] as $argument) {
+                    self::assertNotInstanceOf(\Throwable::class, $argument);
+                }
+            }
+        } finally {
+            if ($previous !== false) {
+                ini_set('zend.exception_ignore_args', $previous);
+            }
+        }
     }
 
     public function test_recover_dictionary_error_sanitizes_untrusted_body_and_context(): void

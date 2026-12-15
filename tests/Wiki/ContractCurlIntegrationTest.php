@@ -50,7 +50,11 @@ final class ContractCurlIntegrationTest extends CurlFunctionalTestCase
                     $client->chats()->openLegacyEventStream('c');
                     self::fail('Upgrade-required stream accepted.');
                 } catch (ContractCompatibilityException $exception) {
-                    self::assertNotNull($exception->getPrevious());
+                    // The classification is local: the transport failure that
+                    // carried the rejected handshake is never chained, so no
+                    // returned error body or header value can reach the caller.
+                    self::assertNull($exception->getPrevious());
+                    self::assertSame('The server rejected the negotiated stream contract.', $exception->getMessage());
                 }
             },
         );

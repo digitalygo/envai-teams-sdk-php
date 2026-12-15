@@ -18,6 +18,7 @@ use Digitalygo\Envai\Models\Internal\Wire;
 final readonly class OrchestratorContextItem implements ArrayHydratable
 {
     /**
+     * @param  list<OrchestratorContextToolCall>|null  $toolCalls
      * @param  array<string, mixed>  $extra  Unknown payload keys preserved for forward compatibility.
      */
     public function __construct(
@@ -25,7 +26,12 @@ final readonly class OrchestratorContextItem implements ArrayHydratable
         public string $content,
         public ?string $turnId = null,
         public array $extra = [],
-    ) {}
+        public ?array $toolCalls = null,
+    ) {
+        if ($kind === OrchestratorContextKind::Compacted && ($toolCalls !== null || array_key_exists('tool_calls', $extra))) {
+            throw new \InvalidArgumentException('Compacted orchestrator context cannot contain tool_calls.');
+        }
+    }
 
     /**
      * @param  array<string, mixed>  $data
@@ -34,11 +40,26 @@ final readonly class OrchestratorContextItem implements ArrayHydratable
     {
         $context = 'OrchestratorContextItem';
 
+        $toolCalls = null;
+        if (array_key_exists('tool_calls', $data)) {
+            if (! is_array($data['tool_calls']) || ! array_is_list($data['tool_calls'])) {
+                throw new \InvalidArgumentException('Orchestrator context tool_calls must be a list.');
+            }
+            $toolCalls = [];
+            foreach ($data['tool_calls'] as $toolCall) {
+                if (! is_array($toolCall)) {
+                    throw new \InvalidArgumentException('Orchestrator context tool call must be an object.');
+                }
+                $toolCalls[] = OrchestratorContextToolCall::fromArray(Wire::stringKeyed($toolCall, 'tool_calls', $context));
+            }
+        }
+
         return new self(
             kind: Wire::enum($data, 'kind', OrchestratorContextKind::class, $context),
             content: Wire::string($data, 'content', $context),
             turnId: Wire::nullableString($data, 'turn_id', $context),
-            extra: Wire::extra($data, ['kind', 'content', 'turn_id']),
+            extra: Wire::extra($data, ['kind', 'content', 'turn_id', 'tool_calls']),
+            toolCalls: $toolCalls,
         );
     }
 
@@ -56,6 +77,10 @@ final readonly class OrchestratorContextItem implements ArrayHydratable
             $payload['turn_id'] = $this->turnId;
         }
 
-        return array_merge($payload, $this->extra);
+        if ($this->toolCalls !== null) {
+            $payload['tool_calls'] = array_map(static fn (OrchestratorContextToolCall $call): array => $call->toArray(), $this->toolCalls);
+        }
+
+        return array_merge($payload, $this->toolCalls === null ? $this->extra : Wire::extra($this->extra, ['tool_calls']));
     }
 }

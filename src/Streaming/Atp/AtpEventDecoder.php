@@ -11,6 +11,7 @@ use Digitalygo\Envai\Models\Chat\TaskSnapshot;
 use Digitalygo\Envai\Models\Internal\Wire;
 use Digitalygo\Envai\Models\Json\JsonObject;
 use Digitalygo\Envai\Streaming\Events\AgentArtifactEvent;
+use Digitalygo\Envai\Streaming\Events\AgentArtifactMutationEvent;
 use Digitalygo\Envai\Streaming\Events\AgentContextCompactedEvent;
 use Digitalygo\Envai\Streaming\Events\AgentContextCompactingEvent;
 use Digitalygo\Envai\Streaming\Events\AgentDelegatedEvent;
@@ -165,6 +166,9 @@ final class AtpEventDecoder
             'agent.escalate' => $this->decodeAgentEscalate($envelope, $data, $treeData),
             'agent.escalation.result' => $this->decodeAgentEscalationResult($envelope, $data),
             'agent.artifact' => $this->decodeAgentArtifact($envelope, $data),
+            'agent.artifact.mutation' => $envelope->v === 3
+                ? $this->decodeAgentArtifactMutation($envelope, $data)
+                : new UnknownEvent($envelope, new JsonObject($data)),
             'agent.context.compacting' => $this->decodeAgentContextCompacting($envelope, $data),
             'agent.context.compacted' => $this->decodeAgentContextCompacted($envelope, $data),
             'agent.done' => $this->decodeAgentDone($envelope, $data),
@@ -232,21 +236,28 @@ final class AtpEventDecoder
         }
         assert($taskId !== null && $origin !== null && $type !== null && $payload !== null);
         $tool = null;
-        if ($type === 'agent.tool.request') {
+        $innerEvent = null;
+        if ($type === 'agent.tool.request' || ($type === 'agent.artifact.mutation' && $envelope->v === 3)) {
             $inner = $treeData->event_payload;
             assert($inner instanceof \stdClass);
             /** @var array<string, mixed> $innerData */
             $innerData = self::assoc($inner);
             $innerEnvelope = new EventEnvelope($envelope->v, $envelope->id, $envelope->seq, $envelope->ts, $envelope->chatId, null, $envelope->agent, $type);
-            $decoded = $this->decodeAgentToolRequest($innerEnvelope, $innerData, $inner);
+            $decoded = $type === 'agent.tool.request'
+                ? $this->decodeAgentToolRequest($innerEnvelope, $innerData, $inner)
+                : $this->decodeAgentArtifactMutation($innerEnvelope, $innerData);
             if ($decoded instanceof ProtocolViolationEvent) {
                 return new ProtocolViolationEvent($envelope, $decoded->violations, $data);
             }
-            assert($decoded instanceof AgentToolRequestEvent);
-            $tool = $decoded;
+            if ($type === 'agent.tool.request') {
+                assert($decoded instanceof AgentToolRequestEvent);
+                $tool = $decoded;
+            } else {
+                $innerEvent = $decoded;
+            }
         }
 
-        return new TaskEvent($envelope, $taskId, $origin, $type, $payload, $tool, Payload::extra($data, ['task_id', 'origin_turn_id', 'event_type', 'event_payload']));
+        return new TaskEvent($envelope, $taskId, $origin, $type, $payload, $tool, Payload::extra($data, ['task_id', 'origin_turn_id', 'event_type', 'event_payload']), $innerEvent);
     }
 
     /** @param array<string, mixed> $data */
@@ -964,6 +975,43 @@ final class AtpEventDecoder
         assert($escalationId !== null && $approve !== null && $reason !== null);
 
         return new AgentEscalationResultEvent($envelope, $escalationId, $approve, $reason, Payload::extra($data, ['escalation_id', 'approve', 'reason']));
+    }
+
+    /**
+     * Decodes the closed ATP v3 artifact mutation payload.
+     *
+     * The contract forbids additional properties and enumerates the
+     * operation, so an unknown field, an unknown operation or a path
+     * outside `/artifact/` is a payload violation rather than additive
+     * data.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function decodeAgentArtifactMutation(EventEnvelope $envelope, array $data): AtpEvent
+    {
+        $type = 'agent.artifact.mutation';
+        $violations = [];
+        $artifactId = Payload::string($data, 'artifact_id', $violations, $type);
+        $path = Payload::string($data, 'path', $violations, $type);
+        $operation = Payload::string($data, 'operation', $violations, $type);
+
+        if ($path !== null && preg_match('#^/artifact/.+#D', $path) !== 1) {
+            $violations[] = $type.': payload field "path" must be a canonical /artifact/ path.';
+        }
+        if ($operation !== null && ! in_array($operation, AgentArtifactMutationEvent::OPERATIONS, true)) {
+            $violations[] = $type.': payload field "operation" must be created, updated or deleted.';
+        }
+        if (Payload::extra($data, ['artifact_id', 'path', 'operation']) !== []) {
+            $violations[] = $type.': payload must contain only "artifact_id", "path" and "operation".';
+        }
+
+        if ($violations !== []) {
+            return new ProtocolViolationEvent($envelope, $violations, $data);
+        }
+
+        assert($artifactId !== null && $path !== null && $operation !== null);
+
+        return new AgentArtifactMutationEvent($envelope, $artifactId, $path, $operation);
     }
 
     /**

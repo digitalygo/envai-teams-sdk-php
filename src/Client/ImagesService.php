@@ -282,10 +282,39 @@ final readonly class ImagesService
      * Forwards a provider webhook body (POST
      * /webhooks/providers/{provider}?callback_token=...). Public endpoint,
      * raw provider owned JSON body, acknowledged with {status: ok}.
+     *
+     * The eight optional provider signature headers of the pinned contract
+     * may be forwarded verbatim: replicate uses the Svix style
+     * `webhook-id`, `webhook-timestamp` and `webhook-signature` headers, fal
+     * uses its four `X-Fal-Webhook-*` headers and black-forest-labs uses
+     * `X-BFL-Signature`. They are optional per provider and are never
+     * synthesized by the SDK; the endpoint stays unauthenticated and no
+     * other header or credential is ever forwarded.
      */
-    public function submitProviderWebhook(string $provider, ProviderWebhookPayload $payload, ?string $callbackToken = null): WebhookOk
-    {
+    public function submitProviderWebhook(
+        string $provider,
+        ProviderWebhookPayload $payload,
+        ?string $callbackToken = null,
+        ?string $webhookId = null,
+        ?string $webhookTimestamp = null,
+        ?string $webhookSignature = null,
+        ?string $falWebhookRequestId = null,
+        ?string $falWebhookUserId = null,
+        ?string $falWebhookTimestamp = null,
+        ?string $falWebhookSignature = null,
+        ?string $bflSignature = null,
+    ): WebhookOk {
         $query = $callbackToken === null ? [] : ['callback_token' => $callbackToken];
+        $headers = array_filter([
+            'webhook-id' => $webhookId,
+            'webhook-timestamp' => $webhookTimestamp,
+            'webhook-signature' => $webhookSignature,
+            'X-Fal-Webhook-Request-Id' => $falWebhookRequestId,
+            'X-Fal-Webhook-User-Id' => $falWebhookUserId,
+            'X-Fal-Webhook-Timestamp' => $falWebhookTimestamp,
+            'X-Fal-Webhook-Signature' => $falWebhookSignature,
+            'X-BFL-Signature' => $bflSignature,
+        ], static fn (?string $value): bool => $value !== null);
 
         $result = $this->requests->request(
             'POST',
@@ -296,6 +325,7 @@ final readonly class ImagesService
             EnvelopeMode::TopLevel,
             AuthenticationMode::None,
             RetrySafety::NeverRetry,
+            headers: $headers,
         );
 
         /** @var WebhookOk $result */

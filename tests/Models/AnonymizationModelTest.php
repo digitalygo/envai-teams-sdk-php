@@ -17,14 +17,16 @@ final class AnonymizationModelTest extends TestCase
 
     private const TURN_ID = 'cmpl_01j5abcdefghjkmnpqrstvwxyz';
 
-    public function test_request_always_emits_anonymize_for_omitted_explicit_false_and_true(): void
+    public function test_request_emits_anonymize_only_when_the_caller_chooses_it(): void
     {
-        self::assertSame(['message' => 'hi', 'anonymize' => false], (new ChatMessageRequest('hi'))->toArray());
+        // The contract default is false; an omitted choice stays off the wire.
+        self::assertSame(['message' => 'hi'], (new ChatMessageRequest('hi'))->toArray());
         self::assertSame(['message' => 'hi', 'anonymize' => false], (new ChatMessageRequest('hi', anonymize: false))->toArray());
         self::assertSame(['message' => 'hi', 'anonymize' => true], (new ChatMessageRequest('hi', anonymize: true))->toArray());
         // Append-compat positional: anonymize is the fifth argument.
         self::assertSame(['message' => 'hi', 'anonymize' => true, 'strict_model' => true, 'model' => 'Vendor/Model', 'attachment_ids' => ['a']], (new ChatMessageRequest('hi', ['a'], true, 'Vendor/Model', true))->toArray());
-        self::assertFalse((new ChatMessageRequest('hi'))->anonymize);
+        self::assertNull((new ChatMessageRequest('hi'))->anonymize);
+        self::assertFalse((new ChatMessageRequest('hi', anonymize: false))->anonymize);
         self::assertTrue((new ChatMessageRequest('hi', anonymize: true))->anonymize);
     }
 

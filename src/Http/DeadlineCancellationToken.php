@@ -39,4 +39,13 @@ final readonly class DeadlineCancellationToken implements CancellationToken
 
         return max(1, (int) ceil($this->deadline - hrtime(true) / 1e9));
     }
+
+    /**
+     * Remaining time in whole milliseconds, never below one, without
+     * throwing: a transport binds an in-flight transfer to it.
+     */
+    public function remainingMilliseconds(): int
+    {
+        return max(1, (int) ceil(($this->deadline - hrtime(true) / 1e9) * 1000));
+    }
 }

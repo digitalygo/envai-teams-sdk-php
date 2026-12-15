@@ -10,7 +10,11 @@ use Digitalygo\Envai\Models\Usage\UsageCost;
 
 final readonly class ChatAttachment implements ArrayHydratable
 {
-    /** @param array<string, mixed>|null $derived
+    /**
+     * `mode` is the optional, deprecated response field: it is present only
+     * for a protected-text PDF attachment and is absent for a native one.
+     *
+     * @param  array<string, mixed>|null  $derived
      * @param  array<string, mixed>  $extra
      */
     public function __construct(
@@ -28,6 +32,7 @@ final readonly class ChatAttachment implements ArrayHydratable
         public ?string $attachedAt,
         public UsageCost $usageCost,
         public array $extra = [],
+        public ?string $mode = null,
     ) {}
 
     public static function fromArray(array $data): static
@@ -46,7 +51,8 @@ final readonly class ChatAttachment implements ArrayHydratable
             expiresAt: Wire::string($data, 'expires_at', self::class),
             attachedAt: Wire::nullableString($data, 'attached_at', self::class),
             usageCost: UsageCost::fromArray(Wire::objectArray($data, 'usage_cost', self::class)),
-            extra: Wire::extra($data, ['attachment_id', 'workspace_id', 'chat_id', 'original_name', 'mime_type', 'byte_size', 'lifecycle', 'revision', 'conversion', 'derived', 'expires_at', 'attached_at', 'usage_cost']),
+            extra: Wire::extra($data, ['attachment_id', 'workspace_id', 'chat_id', 'original_name', 'mime_type', 'byte_size', 'lifecycle', 'revision', 'conversion', 'derived', 'expires_at', 'attached_at', 'usage_cost', 'mode']),
+            mode: Wire::nullableString($data, 'mode', self::class),
         );
     }
 
@@ -67,6 +73,6 @@ final readonly class ChatAttachment implements ArrayHydratable
             'expires_at' => $this->expiresAt,
             'attached_at' => $this->attachedAt,
             'usage_cost' => $this->usageCost->toArray(),
-        ]);
+        ] + ($this->mode === null ? [] : ['mode' => $this->mode]));
     }
 }

@@ -2,7 +2,14 @@
 
 ## Unreleased
 
-- Document the unreleased source on top of tag `v1.4.0` (commit `e14f205`): 14 new inventory operations (92 total, 89 callable), project skills, chat crons, chat rename, workspace and chat deletion returning `CleanupResult`, and project usage and log reports with pagination. No new tag or Packagist version is implied.
+- Add typed managed Wiki file/directory projections, including source lifecycle and pending conversion metadata.
+- Accept an optional validated seed dictionary on opted-in protected chat sends. Type restore context tool calls and protected completion metadata, and track dictionary recovery in the canonical SDK inventory.
+
+## [1.7.0](https://github.com/digitalygo/envai-teams-sdk-php/releases/tag/v1.7.0)
+
+- Add opt-in anonymized chat turns, typed protection events, and chat and turn dictionary recovery.
+
+- Expose project skills, chat crons, chat rename, workspace and chat deletion returning `CleanupResult`, and project usage and log reports with pagination.
 - Add typed `chat.title.updated`, `chat.cron.wakeup`, `billing.limit_reached` and `billing.credit_exhausted` events, and `PaymentRequiredException` for HTTP 402; HTTP 503 `provider_configuration_error` stays a `ServerException` with its code preserved.
 - Support array log queries and exact empty-array log metadata in strict validation; pin the six contract snapshots (147 operations) to backend commit `83979ec1ce939f0313dffefcc586cac7d3426301`.
 - Replace stale 0.2.x installation guidance with the stable 1.x baseline and add a project resources guide.

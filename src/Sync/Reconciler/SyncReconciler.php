@@ -430,7 +430,7 @@ final class SyncReconciler
         $desired = $op->desiredPayload ?? [];
         $normalized = $found === null ? null : PayloadNormalizer::normalize($op->type, $found, array_flip($agentIds));
 
-        if ($found !== null && DefinitionDiff::between($desired, $normalized ?? [])->isEmpty()) {
+        if ($found !== null && DefinitionDiff::between($desired, $normalized)->isEmpty()) {
             $this->saveApplied($connection, $op, $found, $desired, $agentIds);
 
             return $this->succeeded($op, $found);

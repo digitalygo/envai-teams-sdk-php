@@ -6,15 +6,15 @@ snapshots do not establish compatibility of previously published SDK packages.
 
 ## Contract snapshots
 
-[`openapi.yaml`](openapi.yaml) covers 147 HTTP operations; the SDK inventory
-tracks 92 of them (89 callable, because three API-key management methods are
+[`openapi.yaml`](openapi.yaml) covers 148 HTTP operations; the SDK inventory
+tracks 93 of them (90 callable, because three API-key management methods are
 human-session only and fail locally). [`events.json`](events.json)
 and [`smidja-native.json`](smidja-native.json) describe ATP v3 and native task
 semantics, including explicit `native-tasks-v1` negotiation. The exact server
 revision, source paths, SHA-256 hashes, Git blob IDs and byte counts for all six
-contract snapshots (147 operations, six sources) are recorded in
+contract snapshots (148 operations, six sources) are recorded in
 [`provenance.json`](../tests/fixtures/current-server/provenance.json) and pinned
-to backend commit `cc1ca7f7384bc7dd86f277d026e9c4f88386491b`.
+to backend commit `942e61b745914617d2c146ace2a4b311850729f7`.
 See [native background task usage](BACKGROUND_TASKS.md) for opt-in behavior.
 
 The manifest separately records locally generated fixtures. Their events and
@@ -24,21 +24,9 @@ fixture; they establish integrity, not freshness against a newer deployment.
 
 ## Release baseline and unreleased source
 
-The latest reviewed release baseline is Git tag `v1.4.0` (commit `e14f205`).
-The source in this repository is unreleased work on top of that tag. The tag does
-not contain the additions listed below, and this documentation does not announce
-a new tag, a Packagist version or a backend deployment. Backend sources were not
-modified; the snapshots only record what the pinned commit declares.
-
-Unreleased additions:
-
-- 14 inventory operations, taking the inventory to 92 (89 callable):
-  workspace and chat deletion, chat rename, chat cron list/get/update/delete,
-  project skill CRUD and project usage/logs reports. See
-  [project resources](project-resources.md).
-- Four typed events: `chat.title.updated`, `chat.cron.wakeup`,
-  `billing.limit_reached` and `billing.credit_exhausted`.
-- `PaymentRequiredException` for HTTP 402.
+`v1.7.0` is the published SDK baseline. The project resource methods and
+billing events summarized below are available at that tag. An SDK release does
+not establish which optional capabilities a backend deployment enables.
 
 Boundaries that matter when adopting them:
 
@@ -193,6 +181,70 @@ fourth `ChatMessageRequest` argument. `null` omits the wire field.
 Existing constructor positions and namespaces remain unchanged. New optional
 DTO fields follow the existing `extra` argument. Older accepted-generation
 responses without expiry still hydrate; current-server responses provide it.
+
+## Parity alignment at the pinned commit
+
+The six contract snapshots are synchronized byte for byte with
+`packages/contracts/` of backend commit
+`942e61b745914617d2c146ace2a4b311850729f7`, including the runtime mirrors in
+`resources/http/openapi.yaml` and `src/resources/atp/events-v2.json`. The
+provenance manifest records the exact bytes, SHA-256 and Git blob of every
+snapshot.
+
+- **Attachment upload mode.** `ChatAttachmentsService::upload()` takes an
+  optional final `$mode` (`native` or the deprecated `protected_text`). An
+  omitted mode sends no `mode` part at all, which is the contract default.
+  `ChatAttachment` exposes the optional response `mode` as a typed field; a
+  native response never carries it.
+- **Anonymize choice.** `ChatMessageRequest` and the `ChatRuntime` send
+  helpers leave `anonymize` off the wire when the caller does not choose it,
+  which is the contract default of `false`. An explicit `true` or `false` is
+  always sent. A non-empty seed dictionary requires `anonymize=true`: the
+  request is refused locally, before any wire, so no dictionary value is ever
+  transmitted when the caller did not affirm anonymize.
+- **Protected turn with attachments.** An opted-in send that carries
+  attachment ids additionally requires `pii_anonymization`, the
+  `chat_attachments` surface and any one advertised protected attachment
+  resolver (`chat_attachment_protected_text`, `chat_attachment_ocr_pii` or
+  `chat_attachment_direct_text_pii`), all verified on the same capability
+  advertisement. The answer must be exactly HTTP 202 with the anonymize and
+  attachment acknowledgments, and a missing feature refuses the send
+  instead of downgrading it to an unprotected one.
+- **Private status errors.** A failed dictionary recovery or protected send is
+  sanitized: the classification is derived from the HTTP status alone and no
+  returned code, message or details reach the caller, neither in the
+  exception message, nor in its context, nor through a previous chain.
+- **Typed artifact mutations.** `agent.artifact.mutation` decodes to
+  `AgentArtifactMutationEvent` (`artifact_id`, `path`, `operation`). Inside a
+  `task.event` the typed inner event is exposed through
+  `TaskEvent::$innerEvent` while the outer `taskId` and `originTurnId` are
+  preserved; an unknown inner type keeps its payload verbatim and leaves the
+  inner typed event null. Unknown envelope types stay additive.
+- **Provider webhook signatures.** `ImagesService::submitProviderWebhook()`
+  forwards the eight optional provider signature headers of the contract
+  (`webhook-id`, `webhook-timestamp`, `webhook-signature`, the four
+  `X-Fal-Webhook-*` headers and `X-BFL-Signature`). They are never
+  synthesized, the endpoint stays unauthenticated and no other header or
+  credential is forwarded.
+- **Project header.** `WorkspacesService::list()` accepts the optional
+  `X-Envai-Project-Id` header of the contract; a project api key normally
+  presents no header.
+- **Negotiation scope.** The `native-tasks-v1` acknowledgment is mandatory on
+  every opted-in successful answer of an ATP or capabilities route, reads
+  included, and on the capability preflight. The exact contract
+  acknowledgment of the selected version is mandatory on every successful
+  answer of a negotiated route, chat attachments included: the pinned control
+  plane echoes the negotiated version on every successful response. A `426`
+  that carries an explicit product code (for example
+  `chat_attachments_unavailable`) surfaces as an API error; a `426` without a
+  readable error envelope stays the upgrade-required signal. A stream
+  handshake that answers HTTP 404 with the pinned `not_found` or
+  `task_unknown` identity surfaces as a sanitized API error
+  (`Chat not found.`), and a pinned `chat_attachments_unavailable` answer
+  on HTTP 426 likewise; every other 400, 404 or 426 stream answer is the
+  static contract rejection. Returned error bodies and header values are
+  used only locally to classify those pinned cases and never reach the
+  caller, neither in the exception, its context or a previous chain.
 
 ## Runtime safeguards
 

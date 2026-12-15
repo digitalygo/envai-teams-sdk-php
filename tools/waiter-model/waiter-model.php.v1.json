@@ -1,0 +1,22 @@
+{
+  "version": "php-stop-order/1.0.0",
+  "base_model_sha256": "20def64d01fa96113695c3ea83fbbb6eb1b7ac7a4d2e31db09bb525f59c93c1a",
+  "base_checker_sha256": "8133d72c7fd3620dca6a010eee52a514a2fbefad4ee10a9d61067d596a410b58",
+  "samples": {
+    "timeout-first": ["expire", "caller_cancel"],
+    "cancel-first": ["caller_cancel", "expire"],
+    "tie": ["both"]
+  },
+  "expected_stop": {
+    "timeout-first": "timeout",
+    "cancel-first": "cancelled",
+    "tie": "cancelled"
+  },
+  "mutants": {
+    "always_cancel": ["timeout-first"],
+    "always_timeout": ["cancel-first"],
+    "timeout_on_tie": ["tie"],
+    "replace_with_late_response": ["local_only"],
+    "reset_after_negotiation": ["original_deadline", "timeout-first", "local_only"]
+  }
+}
