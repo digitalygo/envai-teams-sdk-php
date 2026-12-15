@@ -9,6 +9,7 @@ use Digitalygo\Envai\Configuration\EnvaiConfig;
 use Digitalygo\Envai\Configuration\SensitiveString;
 use Digitalygo\Envai\Contracts\EventStreamConnection;
 use Digitalygo\Envai\Exceptions\ConflictException;
+use Digitalygo\Envai\Exceptions\NotFoundException;
 use Digitalygo\Envai\Http\DownloadResult;
 use Digitalygo\Envai\Http\HttpRequest;
 use Digitalygo\Envai\Http\HttpResponse;
@@ -857,6 +858,55 @@ final class ServicesTest extends TestCase
             $this->assertInstanceOf($case['throws'], $thrown, sprintf('Operation %s must map the alpha stub 409 to %s.', $operationId, $case['throws']));
         } else {
             $this->assertNull($thrown, sprintf('Operation %s must not throw; got %s.', $operationId, $thrown?->getMessage() ?? 'no message'));
+        }
+    }
+
+    public function test_image_generation_omits_encryption_requirement_by_default_and_when_disabled(): void
+    {
+        $transport = new FakeTransport;
+        $client = self::client($transport);
+        $transport->queueResponse(self::responseFor('getImageGeneration'));
+        $transport->queueResponse(self::responseFor('getImageGeneration'));
+
+        $client->images()->getGeneration(self::RECORD);
+        $client->images()->getGeneration(self::RECORD, requireEncryption: false);
+
+        self::assertCount(2, $transport->requests);
+        foreach ($transport->requests as $request) {
+            self::assertNull(parse_url($request->uri, PHP_URL_QUERY));
+        }
+    }
+
+    public function test_image_generation_can_require_encryption(): void
+    {
+        $transport = new FakeTransport;
+        $client = self::client($transport);
+        $transport->queueResponse(self::responseFor('getImageGeneration'));
+
+        $result = $client->images()->getGeneration(self::RECORD, requireEncryption: true);
+
+        self::assertSame(self::RECORD, $result->id);
+        self::assertCount(1, $transport->requests);
+        self::assertSame('require_encryption=1', parse_url($transport->requests[0]->uri, PHP_URL_QUERY));
+    }
+
+    public function test_strict_encryption_read_preserves_server_not_found(): void
+    {
+        $transport = new FakeTransport;
+        $client = self::client($transport);
+        $transport->queueResponse(self::topLevel(404, [
+            'error' => [
+                'type' => 'not_found',
+                'message' => 'Image generation not found.',
+            ],
+        ]));
+
+        try {
+            $client->images()->getGeneration(self::RECORD, requireEncryption: true);
+            self::fail('Expected a NotFoundException.');
+        } catch (NotFoundException) {
+            self::assertCount(1, $transport->requests);
+            self::assertSame('require_encryption=1', parse_url($transport->requests[0]->uri, PHP_URL_QUERY));
         }
     }
 

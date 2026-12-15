@@ -35,8 +35,8 @@ them. A project log entry whose `agent` or `data` is an empty JSON array is
 accepted as an empty object, so exact empty-array log metadata from the server
 stays compatible.
 
-The canonical OpenAPI document (148 operations) is pinned to backend commit
-`942e61b745914617d2c146ace2a4b311850729f7`. The repository tracks six contract
+The canonical OpenAPI document (150 operations) is pinned to backend commit
+`3d0ea93c37c311d37311a352781117978d7c27b7`. The repository tracks six contract
 snapshots pinned to that commit, but the HTTP validator reads only the single
 OpenAPI snapshot offline.
 

@@ -108,14 +108,15 @@ final readonly class ImagesService
 
     /**
      * Returns the current lifecycle status of a generation (GET
-     * /images/generations/{record}).
+     * /images/generations/{record}). Pass requireEncryption to require an
+     * encrypted generation; the server returns 404 if it cannot serve one.
      */
-    public function getGeneration(string $record): ImageGenerationStatusRecord
+    public function getGeneration(string $record, bool $requireEncryption = false): ImageGenerationStatusRecord
     {
         $result = $this->requests->request(
             'GET',
             $this->requests->resolve('/images/generations/{record}', ['record' => $record]),
-            [],
+            $requireEncryption ? ['require_encryption' => '1'] : [],
             null,
             ImageGenerationStatusRecord::class,
             EnvelopeMode::Envelope,

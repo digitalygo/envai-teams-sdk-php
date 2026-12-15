@@ -6,21 +6,30 @@ snapshots do not establish compatibility of previously published SDK packages.
 
 ## Contract snapshots
 
-[`openapi.yaml`](openapi.yaml) covers 148 HTTP operations; the SDK inventory
+[`openapi.yaml`](openapi.yaml) covers 150 HTTP operations; the SDK inventory
 tracks 93 of them (90 callable, because three API-key management methods are
 human-session only and fail locally). [`events.json`](events.json)
 and [`smidja-native.json`](smidja-native.json) describe ATP v3 and native task
 semantics, including explicit `native-tasks-v1` negotiation. The exact server
 revision, source paths, SHA-256 hashes, Git blob IDs and byte counts for all six
-contract snapshots (148 operations, six sources) are recorded in
+contract snapshots (150 operations, six sources) are recorded in
 [`provenance.json`](../tests/fixtures/current-server/provenance.json) and pinned
-to backend commit `942e61b745914617d2c146ace2a4b311850729f7`.
+to backend commit `3d0ea93c37c311d37311a352781117978d7c27b7`.
 See [native background task usage](BACKGROUND_TASKS.md) for opt-in behavior.
 
 The manifest separately records locally generated fixtures. Their events and
 signatures are deterministic test data, not captured customer traffic or
 server-issued credentials. Offline tests verify every retained source and
 fixture; they establish integrity, not freshness against a newer deployment.
+
+## Image generation status
+
+Call `$client->images()->getGeneration($record, requireEncryption: true)` to
+require an encrypted generation with a valid key. The SDK sends
+`require_encryption=1`; a 404 is surfaced as `NotFoundException` without retrying
+the read without the flag. Omitting the option preserves the previous request.
+Image-generation summaries and history require a human session and are not
+exposed by the PHP SDK.
 
 ## Release baseline and unreleased source
 
@@ -186,7 +195,7 @@ responses without expiry still hydrate; current-server responses provide it.
 
 The six contract snapshots are synchronized byte for byte with
 `packages/contracts/` of backend commit
-`942e61b745914617d2c146ace2a4b311850729f7`, including the runtime mirrors in
+`3d0ea93c37c311d37311a352781117978d7c27b7`, including the runtime mirrors in
 `resources/http/openapi.yaml` and `src/resources/atp/events-v2.json`. The
 provenance manifest records the exact bytes, SHA-256 and Git blob of every
 snapshot.
