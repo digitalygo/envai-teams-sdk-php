@@ -81,6 +81,48 @@ final class StrictValidationTransportTest extends TestCase
         }
     }
 
+    public function test_strict_model_catalog_accepts_explicit_unset_defaults(): void
+    {
+        $entry = ['id' => 'provider/model', 'object' => 'model', 'created' => 1720000000, 'owned_by' => 'provider', 'type' => 'llm', 'deprecated' => false, 'selectable' => true, 'sunset_at' => null];
+        foreach ([['orchestrator' => null, 'subagent' => null], ['orchestrator' => 'provider/model', 'subagent' => null], ['orchestrator' => null, 'subagent' => 'provider/model']] as $defaults) {
+            $wire = ['object' => 'list', 'data' => [$entry], 'defaults' => $defaults];
+            $fake = new FakeTransport;
+            $fake->queueResponse(new HttpResponse(200, [], json_encode($wire, JSON_THROW_ON_ERROR)));
+            $client = new EnvaiClient(new EnvaiConfig('https://example.test', new SensitiveString('test-key'), strictValidation: true), $fake);
+            $catalog = $client->models()->listModels();
+
+            self::assertSame($defaults, $catalog->defaults->toArray());
+            self::assertSame('provider/model', $catalog->data[0]->id());
+            self::assertCount(1, $fake->requests);
+        }
+    }
+
+    public function test_strict_model_catalog_still_rejects_missing_or_malformed_defaults_and_entries(): void
+    {
+        $entry = ['id' => 'provider/model', 'object' => 'model', 'created' => 1720000000, 'owned_by' => 'provider', 'type' => 'llm', 'deprecated' => false, 'selectable' => true, 'sunset_at' => null];
+        $base = ['object' => 'list', 'data' => [$entry]];
+        $nullDefaults = ['defaults' => ['orchestrator' => null, 'subagent' => null]];
+        $invalid = [
+            $base,
+            $base + ['defaults' => ['orchestrator' => null]],
+            $base + ['defaults' => ['orchestrator' => null, 'subagent' => false]],
+            $base + ['defaults' => null],
+            array_replace($base, $nullDefaults, ['data' => [array_replace($entry, ['type' => 'unknown'])]]),
+            array_replace($base, $nullDefaults, ['data' => [array_replace($entry, ['created' => 'wrong'])]]),
+        ];
+        foreach ($invalid as $wire) {
+            $fake = new FakeTransport;
+            $fake->queueResponse(new HttpResponse(200, [], json_encode($wire, JSON_THROW_ON_ERROR)));
+            $client = new EnvaiClient(new EnvaiConfig('https://example.test', new SensitiveString('test-key'), strictValidation: true), $fake);
+            try {
+                $client->models()->listModels();
+                self::fail('Invalid model catalog accepted.');
+            } catch (ProtocolViolationException) {
+                self::assertCount(1, $fake->requests);
+            }
+        }
+    }
+
     public function test_public_client_rejects_missing_agent_fields(): void
     {
         $fake = new FakeTransport;

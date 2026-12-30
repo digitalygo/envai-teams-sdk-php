@@ -32,7 +32,9 @@ model ids. Missing properties, malformed non-null values and invalid catalog
 entries remain errors. The model catalog remains required for remote definitions
 planning and synchronization; unset defaults do not mean the catalog is empty.
 The pinned OpenAPI contract snapshots currently declare the role values as
-strings; their provenance and contents are retained unchanged.
+strings; their provenance and contents are retained unchanged. Strict HTTP
+validation applies the same narrow required-but-nullable compatibility rule in
+memory without relaxing any other catalog schema.
 
 ## Image generation status
 

@@ -38,6 +38,19 @@ final class StrictValidationTransport implements EventStreamTransport, HttpTrans
         // and accept future feature/family names without changing canonical bytes.
         $components = $document->components ?? null;
         $definitions = $components instanceof \stdClass ? ($components->schemas ?? null) : null;
+        // A server role without a configured or eligible default is explicitly
+        // null. The pinned snapshot predates that wire behavior; preserve its
+        // bytes and required role properties while correcting only the types.
+        $defaults = $definitions instanceof \stdClass ? ($definitions->ModelDefaults ?? null) : null;
+        $defaultProperties = $defaults instanceof \stdClass ? ($defaults->properties ?? null) : null;
+        if ($defaultProperties instanceof \stdClass) {
+            foreach (['orchestrator', 'subagent'] as $name) {
+                $field = $defaultProperties->{$name} ?? null;
+                if ($field instanceof \stdClass && ($field->type ?? null) === 'string') {
+                    $field->type = ['string', 'null'];
+                }
+            }
+        }
         $capabilities = $definitions instanceof \stdClass ? ($definitions->Capabilities ?? null) : null;
         $properties = $capabilities instanceof \stdClass ? ($capabilities->properties ?? null) : null;
         if ($properties instanceof \stdClass) {
