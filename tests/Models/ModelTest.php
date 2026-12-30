@@ -9,6 +9,7 @@ use Digitalygo\Envai\Models\Model\ModelDefaults;
 use Digitalygo\Envai\Models\Model\ModelList;
 use Digitalygo\Envai\Models\Model\ModelListEntry;
 use Digitalygo\Envai\Models\Model\TeamModelEntry;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class ModelTest extends TestCase
@@ -235,5 +236,45 @@ final class ModelTest extends TestCase
 
         $this->assertSame('openai/gpt-5-mini', $defaults->subagent);
         $this->assertSame(['fallback' => 'anthropic/claude-haiku-4-5'], $defaults->extra);
+    }
+
+    #[DataProvider('nullableDefaultValues')]
+    public function test_model_defaults_round_trip_required_nullable_roles(?string $orchestrator, ?string $subagent): void
+    {
+        $wire = ['orchestrator' => $orchestrator, 'subagent' => $subagent, 'future' => 'value'];
+        $defaults = ModelDefaults::fromArray($wire);
+
+        self::assertSame($orchestrator, $defaults->orchestrator);
+        self::assertSame($subagent, $defaults->subagent);
+        self::assertSame(['future' => 'value'], $defaults->extra);
+        self::assertSame($wire, $defaults->toArray());
+        self::assertSame($wire, (new ModelDefaults($orchestrator, $subagent, ['future' => 'value']))->toArray());
+    }
+
+    public static function nullableDefaultValues(): iterable
+    {
+        yield 'both unset' => [null, null];
+        yield 'orchestrator unset' => [null, 'provider/subagent'];
+        yield 'subagent unset' => ['provider/orchestrator', null];
+        yield 'both configured' => ['provider/orchestrator', 'provider/subagent'];
+    }
+
+    #[DataProvider('invalidDefaultValues')]
+    public function test_model_defaults_rejects_missing_or_malformed_roles(array $wire, string $message): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage($message);
+
+        ModelDefaults::fromArray($wire);
+    }
+
+    public static function invalidDefaultValues(): iterable
+    {
+        yield 'missing orchestrator' => [['subagent' => null], 'missing required field "orchestrator"'];
+        yield 'missing subagent' => [['orchestrator' => null], 'missing required field "subagent"'];
+        yield 'integer orchestrator' => [['orchestrator' => 1, 'subagent' => null], 'field "orchestrator" must be a string'];
+        yield 'boolean subagent' => [['orchestrator' => null, 'subagent' => false], 'field "subagent" must be a string'];
+        yield 'array orchestrator' => [['orchestrator' => [], 'subagent' => null], 'field "orchestrator" must be a string'];
+        yield 'object subagent' => [['orchestrator' => null, 'subagent' => new \stdClass], 'field "subagent" must be a string'];
     }
 }

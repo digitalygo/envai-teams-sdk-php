@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace Digitalygo\Envai\Tests\Sync;
 
+use Digitalygo\Envai\Client\EnvaiClient;
+use Digitalygo\Envai\Configuration\EnvaiConfig;
+use Digitalygo\Envai\Configuration\SensitiveString;
 use Digitalygo\Envai\Definitions\Compiler\DefinitionCompiler;
 use Digitalygo\Envai\Exceptions\DefinitionsNotSynchronizedException;
 use Digitalygo\Envai\Exceptions\EnvaiException;
+use Digitalygo\Envai\Exceptions\TransportException;
+use Digitalygo\Envai\Http\HttpResponse;
 use Digitalygo\Envai\Sync\DefinitionsService;
 use Digitalygo\Envai\Sync\Planner\SyncOptions;
 use Digitalygo\Envai\Sync\Reconciler\SyncReportStatus;
@@ -15,6 +20,7 @@ use Digitalygo\Envai\Sync\State\ManagedResourceState;
 use Digitalygo\Envai\Sync\State\ManagedResourceStatus;
 use Digitalygo\Envai\Sync\State\ReadyManifest;
 use Digitalygo\Envai\Sync\State\ResourceType;
+use Digitalygo\Envai\Tests\Client\FakeTransport;
 use Digitalygo\Envai\Tests\Definitions\Tool\Fixtures\FakeEchoTool;
 use Digitalygo\Envai\Tests\Sync\Fakes\FakeRemoteReader;
 use Digitalygo\Envai\Tests\Sync\Fakes\FakeRemoteWriter;
@@ -39,6 +45,58 @@ final class DefinitionsServiceTest extends SyncTestCase
             }
             $store->acquireLock(self::C)->release();
         }
+    }
+
+    public function test_client_plan_accepts_catalog_with_both_platform_defaults_unset(): void
+    {
+        $path = $this->layout();
+        file_put_contents($path.'/agents/orchestrator.md', $this->agentMarkdown('You orchestrate.', "format: 1\nname: orchestrator\nmode: primary\nmodel: provider/model\n"));
+        $store = new InMemorySyncStateStore;
+        $transport = new FakeTransport;
+        $transport->queueResponse(new HttpResponse(200, [], json_encode([
+            'object' => 'list',
+            'data' => [
+                ['id' => 'provider/model', 'object' => 'model', 'created' => 1720000000, 'owned_by' => 'provider', 'type' => 'llm', 'deprecated' => false, 'sunset_at' => null],
+                ['id' => 'team:forecasting', 'object' => 'model', 'owned_by' => 'envai', 'type' => 'team', 'deprecated' => false, 'sunset_at' => null, 'team_id' => 'team_1'],
+            ],
+            'defaults' => ['orchestrator' => null, 'subagent' => null],
+        ], JSON_THROW_ON_ERROR)));
+        for ($i = 0; $i < 10; $i++) {
+            $transport->queueResponse(new HttpResponse(200, [], '{"data":[]}'));
+        }
+        $client = new EnvaiClient(new EnvaiConfig(baseUrl: 'https://envai.example.com', apiKey: new SensitiveString('synthetic')), $transport);
+        $service = $client->definitions($path, self::C, static fn () => $store);
+
+        $plan = $service->plan();
+
+        self::assertCount(4, $plan->operations);
+        self::assertCount(11, $transport->requests);
+        self::assertSame('/api/v1/models', parse_url($transport->requests[0]->uri, PHP_URL_PATH));
+        foreach ($transport->requests as $request) {
+            self::assertSame('GET', $request->method);
+        }
+        self::assertNull($store->readyManifest(self::C));
+        $store->acquireLock(self::C)->release();
+    }
+
+    public function test_client_plan_still_fails_closed_for_malformed_catalog_with_unset_role(): void
+    {
+        $store = new InMemorySyncStateStore;
+        $transport = new FakeTransport;
+        $transport->queueResponse(new HttpResponse(200, [], '{"object":"list","data":[],"defaults":{"orchestrator":null}}'));
+        $client = new EnvaiClient(new EnvaiConfig(baseUrl: 'https://envai.example.com', apiKey: new SensitiveString('synthetic')), $transport);
+        $service = $client->definitions($this->layout(), self::C, static fn () => $store);
+
+        try {
+            $service->plan();
+            self::fail('Malformed model catalog was accepted.');
+        } catch (TransportException $exception) {
+            self::assertStringContainsString('The model catalog could not be read', $exception->getMessage());
+            self::assertCount(1, $transport->requests);
+            self::assertSame('GET', $transport->requests[0]->method);
+            self::assertNull($store->readyManifest(self::C));
+        }
+        $store->acquireLock(self::C)->release();
     }
 
     public function test_validate_is_a_pure_local_phase(): void

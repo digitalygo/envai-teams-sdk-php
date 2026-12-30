@@ -8,6 +8,7 @@ use Digitalygo\Envai\Exceptions\TransportException;
 use Digitalygo\Envai\Http\HttpResponse;
 use Digitalygo\Envai\Sync\Client\ClientRemoteReader;
 use Digitalygo\Envai\Tests\Client\FakeTransport;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 final class ClientRemoteReaderTest extends SyncClientTestCase
 {
@@ -141,5 +142,38 @@ final class ClientRemoteReaderTest extends SyncClientTestCase
         $reader = new ClientRemoteReader($client->tools(), $client->agents(), $client->teams(), $client->models());
 
         $this->assertNull($reader->listModelIds());
+    }
+
+    #[DataProvider('catalogPayloads')]
+    public function test_list_model_ids_with_unset_defaults_preserves_catalog_validation(array $payload, ?array $expectedIds): void
+    {
+        $transport = new FakeTransport;
+        $transport->queueResponse($this->topLevelResponse($payload));
+        $client = $this->client($transport);
+        $reader = new ClientRemoteReader($client->tools(), $client->agents(), $client->teams(), $client->models());
+
+        self::assertSame($expectedIds, $reader->listModelIds());
+        self::assertCount(1, $transport->requests);
+        self::assertSame('GET', $transport->requests[0]->method);
+        self::assertSame('/api/v1/models', parse_url($transport->requests[0]->uri, PHP_URL_PATH));
+    }
+
+    public static function catalogPayloads(): iterable
+    {
+        $entries = [
+            ['id' => 'provider/model', 'object' => 'model', 'created' => 1720000000, 'owned_by' => 'provider', 'type' => 'llm', 'deprecated' => false, 'sunset_at' => null],
+            ['id' => 'team:forecasting', 'object' => 'model', 'owned_by' => 'envai', 'type' => 'team', 'deprecated' => false, 'sunset_at' => null, 'team_id' => 'team_1'],
+        ];
+        $base = ['object' => 'list', 'data' => $entries];
+        $ids = ['provider/model', 'team:forecasting'];
+
+        yield 'both defaults unset' => [$base + ['defaults' => ['orchestrator' => null, 'subagent' => null]], $ids];
+        yield 'one default unset' => [$base + ['defaults' => ['orchestrator' => 'provider/model', 'subagent' => null]], $ids];
+        yield 'missing defaults object' => [$base, null];
+        yield 'missing role' => [$base + ['defaults' => ['orchestrator' => null]], null];
+        yield 'malformed role' => [$base + ['defaults' => ['orchestrator' => null, 'subagent' => false]], null];
+        yield 'malformed defaults object' => [$base + ['defaults' => null], null];
+        yield 'unknown entry type with null defaults' => [array_replace($base, ['data' => [...$entries, ['id' => 'unknown', 'type' => 'unknown']], 'defaults' => ['orchestrator' => null, 'subagent' => null]]), null];
+        yield 'malformed typed entry with null defaults' => [array_replace($base, ['data' => [array_replace($entries[0], ['created' => 'invalid'])], 'defaults' => ['orchestrator' => null, 'subagent' => null]]), null];
     }
 }

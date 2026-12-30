@@ -22,6 +22,18 @@ signatures are deterministic test data, not captured customer traffic or
 server-issued credentials. Offline tests verify every retained source and
 fixture; they establish integrity, not freshness against a newer deployment.
 
+## Model catalog defaults
+
+`GET /api/v1/models` always returns a `defaults` object with both
+`orchestrator` and `subagent` properties. A role without a configured platform
+model is returned as `null` by the server, including when both are unset.
+`ModelDefaults` therefore preserves explicit `null` alongside configured string
+model ids. Missing properties, malformed non-null values and invalid catalog
+entries remain errors. The model catalog remains required for remote definitions
+planning and synchronization; unset defaults do not mean the catalog is empty.
+The pinned OpenAPI contract snapshots currently declare the role values as
+strings; their provenance and contents are retained unchanged.
+
 ## Image generation status
 
 Call `$client->images()->getGeneration($record, requireEncryption: true)` to
