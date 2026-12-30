@@ -1,0 +1,2789 @@
+[
+  {
+    "id": "acknowledgeImageGenerationNotification",
+    "scope": "public",
+    "method": "POST",
+    "template": "/atp/v3/image-generations/notifications",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 204
+  },
+  {
+    "id": "healthCheck",
+    "scope": "public",
+    "method": "GET",
+    "template": "/up",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {}
+  },
+  {
+    "id": "getJwks",
+    "scope": "public",
+    "method": "GET",
+    "template": "/.well-known/jwks.json",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "keys": []
+    }
+  },
+  {
+    "id": "createWorkspace",
+    "scope": "human",
+    "method": "POST",
+    "template": "/workspaces",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "name": "Product analytics"
+    },
+    "status": 201,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "wsp_01j5abcdefghjkmnpqrstvwxyz",
+        "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "created_by_user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "Product analytics",
+        "metadata": {},
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "listWorkspaces",
+    "scope": "human",
+    "method": "GET",
+    "template": "/workspaces",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": []
+    }
+  },
+  {
+    "id": "getWorkspace",
+    "scope": "human",
+    "method": "GET",
+    "template": "/workspaces/{workspace_id}",
+    "path": {
+      "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "wsp_01j5abcdefghjkmnpqrstvwxyz",
+        "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "created_by_user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "Product analytics",
+        "metadata": {},
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "updateWorkspace",
+    "scope": "human",
+    "method": "PUT",
+    "template": "/workspaces/{workspace_id}",
+    "path": {
+      "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "name": "synthetic workspace"
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "wsp_01j5abcdefghjkmnpqrstvwxyz",
+        "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "created_by_user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "Product analytics",
+        "metadata": {},
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "deleteWorkspace",
+    "scope": "human",
+    "method": "DELETE",
+    "template": "/workspaces/{workspace_id}",
+    "path": {
+      "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "resource_type": "workspace",
+        "resource_id": "fixture",
+        "cleanup": []
+      }
+    }
+  },
+  {
+    "id": "createProjectTool",
+    "scope": "human",
+    "method": "POST",
+    "template": "/tools",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "name": "send_email",
+      "parameters": {
+        "type": "object"
+      }
+    },
+    "status": 201,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "twl_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "send_email",
+        "kind": "client",
+        "description": "Send an email through the client SMTP server",
+        "parameters": {},
+        "timeout_seconds": 120,
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "listProjectTools",
+    "scope": "human",
+    "method": "GET",
+    "template": "/tools",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": []
+    }
+  },
+  {
+    "id": "getProjectTool",
+    "scope": "human",
+    "method": "GET",
+    "template": "/tools/{name}",
+    "path": {
+      "name": "send_email"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "twl_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "send_email",
+        "kind": "client",
+        "description": "Send an email through the client SMTP server",
+        "parameters": {},
+        "timeout_seconds": 120,
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "updateProjectTool",
+    "scope": "human",
+    "method": "PUT",
+    "template": "/tools/{name}",
+    "path": {
+      "name": "send_email"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "description": "synthetic tool"
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "twl_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "send_email",
+        "kind": "client",
+        "description": "Send an email through the client SMTP server",
+        "parameters": {},
+        "timeout_seconds": 120,
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "deleteProjectTool",
+    "scope": "human",
+    "method": "DELETE",
+    "template": "/tools/{name}",
+    "path": {
+      "name": "send_email"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 204
+  },
+  {
+    "id": "createChat",
+    "scope": "human",
+    "method": "POST",
+    "template": "/workspaces/{workspace_id}/chats",
+    "path": {
+      "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "team_id": "team_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "status": 201,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "cht_01j5abcdefghjkmnpqrstvwxyz",
+        "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz",
+        "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "created_by_user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "team_id": "team_01j5abcdefghjkmnpqrstvwxyz",
+        "title": "fixture",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "listChats",
+    "scope": "human",
+    "method": "GET",
+    "template": "/workspaces/{workspace_id}/chats",
+    "path": {
+      "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": []
+    }
+  },
+  {
+    "id": "getChat",
+    "scope": "human",
+    "method": "GET",
+    "template": "/workspaces/{workspace_id}/chats/{chat_id}",
+    "path": {
+      "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz",
+      "chat_id": "cht_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "cht_01j5abcdefghjkmnpqrstvwxyz",
+        "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz",
+        "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "created_by_user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "team_id": "team_01j5abcdefghjkmnpqrstvwxyz",
+        "title": "fixture",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "updateChat",
+    "scope": "human",
+    "method": "PUT",
+    "template": "/workspaces/{workspace_id}/chats/{chat_id}",
+    "path": {
+      "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz",
+      "chat_id": "cht_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {},
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "cht_01j5abcdefghjkmnpqrstvwxyz",
+        "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz",
+        "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "created_by_user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "team_id": "team_01j5abcdefghjkmnpqrstvwxyz",
+        "title": "fixture",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "deleteChat",
+    "scope": "human",
+    "method": "DELETE",
+    "template": "/workspaces/{workspace_id}/chats/{chat_id}",
+    "path": {
+      "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz",
+      "chat_id": "cht_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "resource_type": "workspace",
+        "resource_id": "fixture",
+        "cleanup": []
+      }
+    }
+  },
+  {
+    "id": "listCompletions",
+    "scope": "human",
+    "method": "GET",
+    "template": "/workspaces/{workspace_id}/chats/{chat_id}/completions",
+    "path": {
+      "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz",
+      "chat_id": "cht_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": [],
+      "links": {},
+      "meta": {}
+    }
+  },
+  {
+    "id": "getCompletion",
+    "scope": "human",
+    "method": "GET",
+    "template": "/workspaces/{workspace_id}/chats/{chat_id}/completions/{completion_id}",
+    "path": {
+      "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz",
+      "chat_id": "cht_01j5abcdefghjkmnpqrstvwxyz",
+      "completion_id": "cmpl_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "cmpl_01j5abcdefghjkmnpqrstvwxyz",
+        "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz",
+        "chat_id": "cht_01j5abcdefghjkmnpqrstvwxyz",
+        "team_id": "team_01j5abcdefghjkmnpqrstvwxyz",
+        "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "api_key_id": "key_01j5abcdefghjkmnpqrstvwxyz",
+        "user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "models_subagents": [],
+        "started_at": "2026-01-01T00:00:00Z",
+        "usage": {},
+        "cost_usd": 0,
+        "status": "running",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "listChatCrons",
+    "scope": "human",
+    "method": "GET",
+    "template": "/workspaces/{workspace_id}/crons",
+    "path": {
+      "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": []
+    }
+  },
+  {
+    "id": "getChatCron",
+    "scope": "human",
+    "method": "GET",
+    "template": "/workspaces/{workspace_id}/crons/{cron_id}",
+    "path": {
+      "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz",
+      "cron_id": "cron_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "cron_01j5abcdefghjkmnpqrstvwxyz",
+        "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz",
+        "origin_chat_id": "cht_01j5abcdefghjkmnpqrstvwxyz",
+        "team_id": "team_01j5abcdefghjkmnpqrstvwxyz",
+        "target_mode": "same_chat",
+        "prompt": "fixture",
+        "interval_minutes": 1,
+        "daily_at": "00:00",
+        "timezone": "fixture",
+        "start_at": "2026-01-01T00:00:00Z",
+        "repeat_count": 1,
+        "until": "2026-01-01T00:00:00Z",
+        "status": "active",
+        "scheduled_count": 0,
+        "delivery_count": 0,
+        "next_due_at": "2026-01-01T00:00:00Z",
+        "max_until": "2026-01-01T00:00:00Z",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "updateChatCron",
+    "scope": "human",
+    "method": "PATCH",
+    "template": "/workspaces/{workspace_id}/crons/{cron_id}",
+    "path": {
+      "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz",
+      "cron_id": "cron_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {},
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "cron_01j5abcdefghjkmnpqrstvwxyz",
+        "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz",
+        "origin_chat_id": "cht_01j5abcdefghjkmnpqrstvwxyz",
+        "team_id": "team_01j5abcdefghjkmnpqrstvwxyz",
+        "target_mode": "same_chat",
+        "prompt": "fixture",
+        "interval_minutes": 1,
+        "daily_at": "00:00",
+        "timezone": "fixture",
+        "start_at": "2026-01-01T00:00:00Z",
+        "repeat_count": 1,
+        "until": "2026-01-01T00:00:00Z",
+        "status": "active",
+        "scheduled_count": 0,
+        "delivery_count": 0,
+        "next_due_at": "2026-01-01T00:00:00Z",
+        "max_until": "2026-01-01T00:00:00Z",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "deleteChatCron",
+    "scope": "human",
+    "method": "DELETE",
+    "template": "/workspaces/{workspace_id}/crons/{cron_id}",
+    "path": {
+      "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz",
+      "cron_id": "cron_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 204
+  },
+  {
+    "id": "indexWorkspaceFiles",
+    "scope": "human",
+    "method": "GET",
+    "template": "/workspaces/{workspace_id}/files",
+    "path": {
+      "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {
+      "path": "/wiki/guide.md"
+    },
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "path": "wiki/guide.md",
+        "name": "guide.md",
+        "type": "file",
+        "size": 2048,
+        "modified_at": "2026-08-17T14:01:00+00:00",
+        "mime_type": "text/markdown"
+      }
+    }
+  },
+  {
+    "id": "createWorkspaceFile",
+    "scope": "human",
+    "method": "POST",
+    "template": "/workspaces/{workspace_id}/files",
+    "path": {
+      "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "path": "/wiki/guide.md",
+      "content": "# Guide"
+    },
+    "status": 201,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "path": "wiki/guide.md",
+        "name": "guide.md",
+        "type": "file",
+        "size": 2048,
+        "modified_at": "2026-08-17T14:01:00+00:00",
+        "mime_type": "text/markdown"
+      }
+    }
+  },
+  {
+    "id": "updateWorkspaceFile",
+    "scope": "human",
+    "method": "PUT",
+    "template": "/workspaces/{workspace_id}/files",
+    "path": {
+      "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "path": "/wiki/guide.md",
+      "content": "# Guide"
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "path": "wiki/guide.md",
+        "name": "guide.md",
+        "type": "file",
+        "size": 2048,
+        "modified_at": "2026-08-17T14:01:00+00:00",
+        "mime_type": "text/markdown"
+      }
+    }
+  },
+  {
+    "id": "deleteWorkspaceFile",
+    "scope": "human",
+    "method": "DELETE",
+    "template": "/workspaces/{workspace_id}/files",
+    "path": {
+      "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {
+      "path": "/wiki/guide.md"
+    },
+    "headers": {},
+    "paidStub": false,
+    "status": 204
+  },
+  {
+    "id": "downloadWorkspaceFile",
+    "scope": "human",
+    "method": "GET",
+    "template": "/workspaces/{workspace_id}/files/download",
+    "path": {
+      "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {
+      "path": "/wiki/guide.md"
+    },
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/octet-stream",
+    "response": "__BINARY__"
+  },
+  {
+    "id": "convertWorkspaceFileToPdf",
+    "scope": "human",
+    "method": "POST",
+    "template": "/workspaces/{workspace_id}/files/convert-to-pdf",
+    "path": {
+      "workspace_id": "wsp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "path": "/wiki/guide.md"
+    },
+    "status": 200,
+    "media": "application/pdf",
+    "response": "__BINARY__"
+  },
+  {
+    "id": "createAgent",
+    "scope": "human",
+    "method": "POST",
+    "template": "/agents",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "name": "researcher",
+      "system_prompt": "fixture",
+      "mode": "primary"
+    },
+    "status": 201,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "agt_01j5abcdefghjkmnpqrstvwxyz",
+        "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "created_by_user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "researcher",
+        "description": "Research specialist",
+        "system_prompt": "fixture",
+        "model": "anthropic/claude-sonnet-4-5",
+        "mode": "primary",
+        "tools_enabled": [],
+        "external_tools_enabled": [],
+        "permissions": {},
+        "can_write_knowledge": true,
+        "can_write_skills": true,
+        "config": {},
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "listAgents",
+    "scope": "human",
+    "method": "GET",
+    "template": "/agents",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": []
+    }
+  },
+  {
+    "id": "getAgent",
+    "scope": "human",
+    "method": "GET",
+    "template": "/agents/{agent_id}",
+    "path": {
+      "agent_id": "agt_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "agt_01j5abcdefghjkmnpqrstvwxyz",
+        "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "created_by_user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "researcher",
+        "description": "Research specialist",
+        "system_prompt": "fixture",
+        "model": "anthropic/claude-sonnet-4-5",
+        "mode": "primary",
+        "tools_enabled": [],
+        "external_tools_enabled": [],
+        "permissions": {},
+        "can_write_knowledge": true,
+        "can_write_skills": true,
+        "config": {},
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "updateAgent",
+    "scope": "human",
+    "method": "PUT",
+    "template": "/agents/{agent_id}",
+    "path": {
+      "agent_id": "agt_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "name": "synthetic agent"
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "agt_01j5abcdefghjkmnpqrstvwxyz",
+        "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "created_by_user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "researcher",
+        "description": "Research specialist",
+        "system_prompt": "fixture",
+        "model": "anthropic/claude-sonnet-4-5",
+        "mode": "primary",
+        "tools_enabled": [],
+        "external_tools_enabled": [],
+        "permissions": {},
+        "can_write_knowledge": true,
+        "can_write_skills": true,
+        "config": {},
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "deleteAgent",
+    "scope": "human",
+    "method": "DELETE",
+    "template": "/agents/{agent_id}",
+    "path": {
+      "agent_id": "agt_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 204
+  },
+  {
+    "id": "createTeam",
+    "scope": "human",
+    "method": "POST",
+    "template": "/teams",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "name": "Research team",
+      "orchestrator_id": "agt_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "status": 201,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "team_01j5abcdefghjkmnpqrstvwxyz",
+        "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "created_by_user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "Research team",
+        "description": "fixture",
+        "orchestrator_id": "agt_01j5abcdefghjkmnpqrstvwxyz",
+        "members": [],
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "listTeams",
+    "scope": "human",
+    "method": "GET",
+    "template": "/teams",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": []
+    }
+  },
+  {
+    "id": "getTeam",
+    "scope": "human",
+    "method": "GET",
+    "template": "/teams/{team_id}",
+    "path": {
+      "team_id": "team_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "team_01j5abcdefghjkmnpqrstvwxyz",
+        "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "created_by_user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "Research team",
+        "description": "fixture",
+        "orchestrator_id": "agt_01j5abcdefghjkmnpqrstvwxyz",
+        "members": [],
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "updateTeam",
+    "scope": "human",
+    "method": "PUT",
+    "template": "/teams/{team_id}",
+    "path": {
+      "team_id": "team_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "name": "synthetic team"
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "team_01j5abcdefghjkmnpqrstvwxyz",
+        "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "created_by_user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "Research team",
+        "description": "fixture",
+        "orchestrator_id": "agt_01j5abcdefghjkmnpqrstvwxyz",
+        "members": [],
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "deleteTeam",
+    "scope": "human",
+    "method": "DELETE",
+    "template": "/teams/{team_id}",
+    "path": {
+      "team_id": "team_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 204
+  },
+  {
+    "id": "listModels",
+    "scope": "human",
+    "method": "GET",
+    "template": "/models",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "object": "list",
+      "data": [],
+      "defaults": {
+        "orchestrator": null,
+        "subagent": null
+      }
+    }
+  },
+  {
+    "id": "createApiKey",
+    "scope": "human",
+    "method": "POST",
+    "template": "/api-keys",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "name": "ci-deploy"
+    },
+    "status": 201,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "key_01j5abcdefghjkmnpqrstvwxyz",
+        "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "created_by_user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "ci-deploy",
+        "scopes": [],
+        "expires_at": "2026-09-09T00:00:00+00:00",
+        "revoked_at": "2026-01-01T00:00:00Z",
+        "created_at": "2026-01-01T00:00:00Z",
+        "token": "envai_sk_<ulid><jwt>"
+      }
+    }
+  },
+  {
+    "id": "listApiKeys",
+    "scope": "human",
+    "method": "GET",
+    "template": "/api-keys",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": []
+    }
+  },
+  {
+    "id": "deleteApiKey",
+    "scope": "human",
+    "method": "DELETE",
+    "template": "/api-keys/{key_id}",
+    "path": {
+      "key_id": "key_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 204
+  },
+  {
+    "id": "testGenerateImage",
+    "scope": "public",
+    "method": "POST",
+    "template": "/tests/images/generate",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "multipart/form-data",
+    "body": {
+      "files": [
+        "__BINARY__"
+      ],
+      "prompt": "A beautiful sunset over the mountains",
+      "model_code": "google/nano-banana-2"
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "status": "received",
+        "prompt": "A beautiful sunset over the mountains",
+        "model_code": "google/nano-banana-2",
+        "files_count": 2,
+        "files": [],
+        "received_at": "2026-08-11T10:00:00+00:00"
+      }
+    }
+  },
+  {
+    "id": "listImageGenerations",
+    "scope": "human",
+    "method": "GET",
+    "template": "/images/generations",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": [],
+      "meta": {
+        "next_cursor": "fixture"
+      }
+    }
+  },
+  {
+    "id": "createImageGeneration",
+    "scope": "human",
+    "method": "POST",
+    "template": "/images/generations",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": true,
+    "requestMedia": "application/json",
+    "body": {
+      "model": "google/nano-banana-2",
+      "prompt": "A beautiful sunset over the mountains",
+      "webhook_url": "https://example.com/webhook"
+    },
+    "status": 202,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "igr_01j5abcdefghjkmnpqrstvwxyz",
+        "status": "accepted",
+        "provider": "replicate",
+        "initial_provider": "replicate",
+        "routed": true,
+        "model": "google/nano-banana-2",
+        "webhook_url": "https://example.com/webhook",
+        "status_url": "http://localhost:8111/api/v1/images/generations/igr_01j5abcdefghjkmnpqrstvwxyz",
+        "created_at": "2026-08-11T10:00:00+00:00",
+        "expires_at": "2026-08-11T12:00:00+00:00"
+      }
+    }
+  },
+  {
+    "id": "getImageGeneration",
+    "scope": "human",
+    "method": "GET",
+    "template": "/images/generations/{record}",
+    "path": {
+      "record": "igr_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "igr_01j5abcdefghjkmnpqrstvwxyz",
+        "status": "accepted",
+        "provider": "replicate",
+        "initial_provider": "replicate",
+        "routed": true,
+        "model": "google/nano-banana-2",
+        "created_at": "2026-01-01T00:00:00Z",
+        "submitted_at": "2026-01-01T00:00:00Z",
+        "completed_at": "2026-01-01T00:00:00Z",
+        "expires_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "getImageGenerationHistory",
+    "scope": "human",
+    "method": "GET",
+    "template": "/images/history/{record}",
+    "path": {
+      "record": "igr_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "igr_01j5abcdefghjkmnpqrstvwxyz",
+        "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "model": "google/nano-banana-2",
+        "provider": "replicate",
+        "status": "accepted",
+        "created_at": "2026-01-01T00:00:00Z",
+        "submitted_at": "2026-01-01T00:00:00Z",
+        "completed_at": "2026-01-01T00:00:00Z",
+        "expires_at": "2026-01-01T00:00:00Z",
+        "queue_ms": 1000,
+        "run_ms": 4000,
+        "total_ms": 5000,
+        "cost": {
+          "amount": "0.040000000000",
+          "currency": "USD"
+        }
+      }
+    }
+  },
+  {
+    "id": "uploadImage",
+    "scope": "human",
+    "method": "POST",
+    "template": "/images/uploads",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": true,
+    "requestMedia": "multipart/form-data",
+    "body": {
+      "file": "__BINARY__"
+    },
+    "status": 201,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "upl_01j5abcdefghjkmnpqrstvwxyz",
+        "mime_type": "image/png",
+        "size": 24576,
+        "original_filename": "test.png",
+        "expires_at": "2026-08-12T10:00:00+00:00",
+        "created_at": "2026-08-11T10:00:00+00:00"
+      }
+    }
+  },
+  {
+    "id": "listImageModels",
+    "scope": "human",
+    "method": "GET",
+    "template": "/images/models",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": []
+    }
+  },
+  {
+    "id": "downloadArtifact",
+    "scope": "public",
+    "method": "GET",
+    "template": "/artifacts/download",
+    "path": {},
+    "query": {
+      "generation": "igr_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+      "artifact": "art_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+      "signature": "6f8d2c4a9b1e5f7a3c8d0e2b4a6c8e0f"
+    },
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "image/png",
+    "response": "__BINARY__"
+  },
+  {
+    "id": "handleProviderWebhook",
+    "scope": "public",
+    "method": "POST",
+    "template": "/webhooks/providers/{provider}",
+    "path": {
+      "provider": "replicate"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {},
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "status": "ok"
+    }
+  },
+  {
+    "id": "getWikiWebhookJwks",
+    "scope": "public",
+    "method": "GET",
+    "template": "/.well-known/wiki-webhook-jwks.json",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "keys": []
+    }
+  },
+  {
+    "id": "getAuthCsrf",
+    "scope": "human",
+    "method": "GET",
+    "template": "/auth/csrf",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "csrf_token": "synthetic-csrf-token"
+      }
+    }
+  },
+  {
+    "id": "registerUser",
+    "scope": "human",
+    "method": "POST",
+    "template": "/auth/register",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "name": "Ada Lovelace",
+      "email": "ada@example.com",
+      "password": "fixture-only-password-123",
+      "company_name": "Analytical Engines Ltd"
+    },
+    "status": 201,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "email_verified": true,
+        "email_verified_at": "2026-01-01T00:00:00Z",
+        "is_super_admin": true
+      }
+    }
+  },
+  {
+    "id": "registerFromInvitation",
+    "scope": "human",
+    "method": "POST",
+    "template": "/auth/register-from-invitation",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "token": "fixture",
+      "name": "fixture",
+      "email": "qa@example.test",
+      "password": "fixture-only-password-123"
+    },
+    "status": 201,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "email_verified": true,
+        "email_verified_at": "2026-01-01T00:00:00Z",
+        "is_super_admin": true
+      }
+    }
+  },
+  {
+    "id": "login",
+    "scope": "human",
+    "method": "POST",
+    "template": "/auth/login",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "email": "ada@example.com",
+      "password": "fixture-only-password-123"
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "email_verified": true,
+        "email_verified_at": "2026-01-01T00:00:00Z",
+        "is_super_admin": true
+      }
+    }
+  },
+  {
+    "id": "forgotPassword",
+    "scope": "human",
+    "method": "POST",
+    "template": "/auth/password/forgot",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "email": "ada@example.com"
+    },
+    "status": 202,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "message": "fixture"
+      }
+    }
+  },
+  {
+    "id": "resetPassword",
+    "scope": "human",
+    "method": "POST",
+    "template": "/auth/password/reset",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "token": "fixture",
+      "email": "qa@example.test",
+      "password": "fixture-only-password-123"
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "message": "fixture"
+      }
+    }
+  },
+  {
+    "id": "logout",
+    "scope": "human",
+    "method": "DELETE",
+    "template": "/auth/session",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 204
+  },
+  {
+    "id": "getAuthenticatedUser",
+    "scope": "human",
+    "method": "GET",
+    "template": "/auth/me",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "email_verified": true,
+        "email_verified_at": "2026-01-01T00:00:00Z",
+        "is_super_admin": true
+      }
+    }
+  },
+  {
+    "id": "sendEmailVerification",
+    "scope": "human",
+    "method": "POST",
+    "template": "/auth/email/verification-notification",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 202,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "message": "fixture"
+      }
+    }
+  },
+  {
+    "id": "verifyEmail",
+    "scope": "human",
+    "method": "GET",
+    "template": "/auth/email/verify/{id}/{hash}",
+    "path": {
+      "id": "usr_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+      "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "query": {
+      "expires": 1786320000,
+      "signature": "6f8d2c4a9b1e5f7a3c8d0e2b4a6c8e0f6f8d2c4a9b1e5f7a3c8d0e2b4a6c8e0f"
+    },
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "email_verified": true
+      }
+    }
+  },
+  {
+    "id": "resolveInvitation",
+    "scope": "human",
+    "method": "POST",
+    "template": "/invitations/resolve",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "token": "fixture"
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "email": "invitee@example.com",
+        "account_exists": true
+      }
+    }
+  },
+  {
+    "id": "acceptInvitation",
+    "scope": "human",
+    "method": "POST",
+    "template": "/invitations/accept",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "token": "fixture"
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "email_verified": true,
+        "email_verified_at": "2026-01-01T00:00:00Z",
+        "is_super_admin": true
+      }
+    }
+  },
+  {
+    "id": "listCompanies",
+    "scope": "human",
+    "method": "GET",
+    "template": "/companies",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": [],
+      "links": {},
+      "meta": {}
+    }
+  },
+  {
+    "id": "createCompany",
+    "scope": "human",
+    "method": "POST",
+    "template": "/companies",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "name": "Analytical Engines Ltd"
+    },
+    "status": 201,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "cmp_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "Analytical Engines Ltd",
+        "created_by_user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "role": "user",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "getCompany",
+    "scope": "human",
+    "method": "GET",
+    "template": "/companies/{company_id}",
+    "path": {
+      "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "cmp_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "Analytical Engines Ltd",
+        "created_by_user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "role": "user",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "updateCompany",
+    "scope": "human",
+    "method": "PUT",
+    "template": "/companies/{company_id}",
+    "path": {
+      "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "name": "fixture"
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "cmp_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "Analytical Engines Ltd",
+        "created_by_user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "role": "user",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "deleteCompany",
+    "scope": "human",
+    "method": "DELETE",
+    "template": "/companies/{company_id}",
+    "path": {
+      "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "resource_type": "workspace",
+        "resource_id": "fixture",
+        "cleanup": []
+      }
+    }
+  },
+  {
+    "id": "getCompanyUsage",
+    "scope": "human",
+    "method": "GET",
+    "template": "/companies/{company_id}/usage",
+    "path": {
+      "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": [],
+      "links": {},
+      "meta": {}
+    }
+  },
+  {
+    "id": "listCompanyMembers",
+    "scope": "human",
+    "method": "GET",
+    "template": "/companies/{company_id}/members",
+    "path": {
+      "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": [],
+      "links": {},
+      "meta": {}
+    }
+  },
+  {
+    "id": "updateCompanyMember",
+    "scope": "human",
+    "method": "PUT",
+    "template": "/companies/{company_id}/members/{user_id}",
+    "path": {
+      "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz",
+      "user_id": "usr_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "role": "user"
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "cmb_01j5abcdefghjkmnpqrstvwxyz",
+        "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz",
+        "user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "fixture",
+        "email": "fixture",
+        "role": "user",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "deleteCompanyMember",
+    "scope": "human",
+    "method": "DELETE",
+    "template": "/companies/{company_id}/members/{user_id}",
+    "path": {
+      "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz",
+      "user_id": "usr_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 204
+  },
+  {
+    "id": "listCompanyInvitations",
+    "scope": "human",
+    "method": "GET",
+    "template": "/companies/{company_id}/invitations",
+    "path": {
+      "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": [],
+      "links": {},
+      "meta": {}
+    }
+  },
+  {
+    "id": "inviteCompanyMember",
+    "scope": "human",
+    "method": "POST",
+    "template": "/companies/{company_id}/invitations",
+    "path": {
+      "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "email": "qa@example.test",
+      "role": "user"
+    },
+    "status": 201,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "inv_01j5abcdefghjkmnpqrstvwxyz",
+        "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz",
+        "email": "qa@example.test",
+        "role": "user",
+        "status": "pending",
+        "expires_at": "2026-01-01T00:00:00Z",
+        "accepted_user_id": "fixture",
+        "accepted_at": "2026-01-01T00:00:00Z",
+        "invited_by_user_id": "fixture",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "deleteCompanyInvitation",
+    "scope": "human",
+    "method": "DELETE",
+    "template": "/companies/{company_id}/invitations/{invitation_id}",
+    "path": {
+      "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz",
+      "invitation_id": "inv_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 204
+  },
+  {
+    "id": "resendCompanyInvitation",
+    "scope": "human",
+    "method": "POST",
+    "template": "/companies/{company_id}/invitations/{invitation_id}/resend",
+    "path": {
+      "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz",
+      "invitation_id": "inv_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "inv_01j5abcdefghjkmnpqrstvwxyz",
+        "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz",
+        "email": "qa@example.test",
+        "role": "user",
+        "status": "pending",
+        "expires_at": "2026-01-01T00:00:00Z",
+        "accepted_user_id": "fixture",
+        "accepted_at": "2026-01-01T00:00:00Z",
+        "invited_by_user_id": "fixture",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "listCompanyProjects",
+    "scope": "human",
+    "method": "GET",
+    "template": "/companies/{company_id}/projects",
+    "path": {
+      "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": [],
+      "links": {},
+      "meta": {}
+    }
+  },
+  {
+    "id": "createProject",
+    "scope": "human",
+    "method": "POST",
+    "template": "/companies/{company_id}/projects",
+    "path": {
+      "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "name": "Order assistant"
+    },
+    "status": 201,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "Order assistant",
+        "description": "fixture",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "getCompanyBillingWallet",
+    "scope": "human",
+    "method": "GET",
+    "template": "/companies/{company_id}/billing/wallet",
+    "path": {
+      "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "company_id": "fixture",
+        "currency": "EUR",
+        "balance": "0.000000000000",
+        "reserved": "0.000000000000",
+        "available": "0.000000000000",
+        "revision": 0,
+        "enabled": true,
+        "payments_configured": true,
+        "payment_method_configured": true,
+        "auto_recharge": {
+          "enabled": true,
+          "amount": "fixture",
+          "threshold": "fixture",
+          "state": "disabled",
+          "consent_version": "fixture"
+        }
+      }
+    }
+  },
+  {
+    "id": "listCompanyBillingTransactions",
+    "scope": "human",
+    "method": "GET",
+    "template": "/companies/{company_id}/billing/transactions",
+    "path": {
+      "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": [],
+      "links": {},
+      "meta": {}
+    }
+  },
+  {
+    "id": "quoteCompanyBillingTopup",
+    "scope": "human",
+    "method": "POST",
+    "template": "/companies/{company_id}/billing/top-up-quotes",
+    "path": {
+      "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "credit_amount": "100.00"
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "credit_amount": "0.000000000000",
+        "amount_before_tax": "0.000000000000",
+        "currency": "EUR",
+        "quote_version": "fixture",
+        "tax_status": "fixture"
+      }
+    }
+  },
+  {
+    "id": "createCompanyBillingTopup",
+    "scope": "human",
+    "method": "POST",
+    "template": "/companies/{company_id}/billing/top-ups",
+    "path": {
+      "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "credit_amount": "1",
+      "quote_version": "fixture"
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "topup_id": "fixture",
+        "checkout_url": "https://example.test/fixture",
+        "credit_amount": "fixture",
+        "amount_before_tax": "fixture",
+        "currency": "EUR",
+        "quote_version": "fixture",
+        "tax_status": "fixture"
+      }
+    }
+  },
+  {
+    "id": "setupCompanyBillingPaymentMethod",
+    "scope": "human",
+    "method": "POST",
+    "template": "/companies/{company_id}/billing/payment-methods/setup",
+    "path": {
+      "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "consent_version": "fixture"
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "setup_id": "fixture",
+        "checkout_url": "https://example.test/fixture",
+        "consent_version": "fixture"
+      }
+    }
+  },
+  {
+    "id": "updateCompanyAutoRecharge",
+    "scope": "human",
+    "method": "PUT",
+    "template": "/companies/{company_id}/billing/auto-recharge",
+    "path": {
+      "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "enabled": true
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "enabled": true,
+        "amount": "fixture",
+        "threshold": "fixture",
+        "state": "disabled",
+        "consent_version": "fixture"
+      }
+    }
+  },
+  {
+    "id": "receiveStripeBillingWebhook",
+    "scope": "public",
+    "method": "POST",
+    "template": "/billing/webhooks/stripe",
+    "path": {},
+    "query": {},
+    "headers": {
+      "Stripe-Signature": "fixture"
+    },
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {},
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "status": "ok"
+    }
+  },
+  {
+    "id": "getProjectSpendLimit",
+    "scope": "human",
+    "method": "GET",
+    "template": "/projects/{project_id}/spend-limit",
+    "path": {
+      "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "scope": "project",
+        "scope_id": "fixture",
+        "project_id": "fixture",
+        "api_key_id": "fixture",
+        "amount": "fixture",
+        "reset": {
+          "unit": "hour",
+          "every": 1,
+          "anchor_at": "2026-01-01T00:00:00Z",
+          "timezone": "fixture"
+        },
+        "period": {
+          "starts_at": "2026-01-01T00:00:00Z",
+          "ends_at": "2026-01-01T00:00:00Z",
+          "spent": "fixture",
+          "reserved": "fixture",
+          "remaining": "fixture",
+          "reset_version": 0
+        },
+        "can_manage": true
+      }
+    }
+  },
+  {
+    "id": "updateProjectSpendLimit",
+    "scope": "human",
+    "method": "PUT",
+    "template": "/projects/{project_id}/spend-limit",
+    "path": {
+      "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "amount": "fixture",
+      "reset": {
+        "unit": "hour",
+        "every": 1,
+        "anchor_at": "2026-01-01T00:00:00Z",
+        "timezone": "fixture"
+      }
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "scope": "project",
+        "scope_id": "fixture",
+        "project_id": "fixture",
+        "api_key_id": "fixture",
+        "amount": "fixture",
+        "reset": {
+          "unit": "hour",
+          "every": 1,
+          "anchor_at": "2026-01-01T00:00:00Z",
+          "timezone": "fixture"
+        },
+        "period": {
+          "starts_at": "2026-01-01T00:00:00Z",
+          "ends_at": "2026-01-01T00:00:00Z",
+          "spent": "fixture",
+          "reserved": "fixture",
+          "remaining": "fixture",
+          "reset_version": 0
+        },
+        "can_manage": true
+      }
+    }
+  },
+  {
+    "id": "getApiKeySpendLimit",
+    "scope": "human",
+    "method": "GET",
+    "template": "/api-keys/{key_id}/spend-limit",
+    "path": {
+      "key_id": "key_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {
+      "X-Envai-Project-Id": "prj_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "scope": "project",
+        "scope_id": "fixture",
+        "project_id": "fixture",
+        "api_key_id": "fixture",
+        "amount": "fixture",
+        "reset": {
+          "unit": "hour",
+          "every": 1,
+          "anchor_at": "2026-01-01T00:00:00Z",
+          "timezone": "fixture"
+        },
+        "period": {
+          "starts_at": "2026-01-01T00:00:00Z",
+          "ends_at": "2026-01-01T00:00:00Z",
+          "spent": "fixture",
+          "reserved": "fixture",
+          "remaining": "fixture",
+          "reset_version": 0
+        },
+        "can_manage": true
+      }
+    }
+  },
+  {
+    "id": "updateApiKeySpendLimit",
+    "scope": "human",
+    "method": "PUT",
+    "template": "/api-keys/{key_id}/spend-limit",
+    "path": {
+      "key_id": "key_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {
+      "X-Envai-Project-Id": "prj_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "amount": "fixture",
+      "reset": {
+        "unit": "hour",
+        "every": 1,
+        "anchor_at": "2026-01-01T00:00:00Z",
+        "timezone": "fixture"
+      }
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "scope": "project",
+        "scope_id": "fixture",
+        "project_id": "fixture",
+        "api_key_id": "fixture",
+        "amount": "fixture",
+        "reset": {
+          "unit": "hour",
+          "every": 1,
+          "anchor_at": "2026-01-01T00:00:00Z",
+          "timezone": "fixture"
+        },
+        "period": {
+          "starts_at": "2026-01-01T00:00:00Z",
+          "ends_at": "2026-01-01T00:00:00Z",
+          "spent": "fixture",
+          "reserved": "fixture",
+          "remaining": "fixture",
+          "reset_version": 0
+        },
+        "can_manage": true
+      }
+    }
+  },
+  {
+    "id": "getProject",
+    "scope": "human",
+    "method": "GET",
+    "template": "/projects/{project_id}",
+    "path": {
+      "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "Order assistant",
+        "description": "fixture",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "updateProject",
+    "scope": "human",
+    "method": "PUT",
+    "template": "/projects/{project_id}",
+    "path": {
+      "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "name": "fixture"
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "Order assistant",
+        "description": "fixture",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "deleteProject",
+    "scope": "human",
+    "method": "DELETE",
+    "template": "/projects/{project_id}",
+    "path": {
+      "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "resource_type": "workspace",
+        "resource_id": "fixture",
+        "cleanup": []
+      }
+    }
+  },
+  {
+    "id": "listProjectSkills",
+    "scope": "human",
+    "method": "GET",
+    "template": "/projects/{project_id}/skills",
+    "path": {
+      "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": []
+    }
+  },
+  {
+    "id": "createProjectSkill",
+    "scope": "human",
+    "method": "POST",
+    "template": "/projects/{project_id}/skills",
+    "path": {
+      "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "name": "incident_response",
+      "content": "fixture"
+    },
+    "status": 201,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "psk_01j5abcdefghjkmnpqrstvwxyz",
+        "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "created_by_user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "incident_response",
+        "description": "fixture",
+        "content": "# Incident response\n\nEscalate after triage.\n",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "getProjectSkill",
+    "scope": "human",
+    "method": "GET",
+    "template": "/projects/{project_id}/skills/{skill_id}",
+    "path": {
+      "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+      "skill_id": "psk_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "psk_01j5abcdefghjkmnpqrstvwxyz",
+        "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "created_by_user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "incident_response",
+        "description": "fixture",
+        "content": "# Incident response\n\nEscalate after triage.\n",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "updateProjectSkill",
+    "scope": "human",
+    "method": "PUT",
+    "template": "/projects/{project_id}/skills/{skill_id}",
+    "path": {
+      "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+      "skill_id": "psk_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {},
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "psk_01j5abcdefghjkmnpqrstvwxyz",
+        "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "created_by_user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "incident_response",
+        "description": "fixture",
+        "content": "# Incident response\n\nEscalate after triage.\n",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "deleteProjectSkill",
+    "scope": "human",
+    "method": "DELETE",
+    "template": "/projects/{project_id}/skills/{skill_id}",
+    "path": {
+      "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+      "skill_id": "psk_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 204
+  },
+  {
+    "id": "listProjectMembers",
+    "scope": "human",
+    "method": "GET",
+    "template": "/projects/{project_id}/members",
+    "path": {
+      "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": [],
+      "links": {},
+      "meta": {}
+    }
+  },
+  {
+    "id": "assignProjectMember",
+    "scope": "human",
+    "method": "PUT",
+    "template": "/projects/{project_id}/members/{user_id}",
+    "path": {
+      "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+      "user_id": "usr_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "pmb_01j5abcdefghjkmnpqrstvwxyz",
+        "company_id": "cmp_01j5abcdefghjkmnpqrstvwxyz",
+        "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+        "user_id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "fixture",
+        "email": "fixture",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "id": "unassignProjectMember",
+    "scope": "human",
+    "method": "DELETE",
+    "template": "/projects/{project_id}/members/{user_id}",
+    "path": {
+      "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz",
+      "user_id": "usr_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 204
+  },
+  {
+    "id": "getProjectUsage",
+    "scope": "human",
+    "method": "GET",
+    "template": "/projects/{project_id}/usage",
+    "path": {
+      "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": [],
+      "links": {},
+      "meta": {}
+    }
+  },
+  {
+    "id": "getProjectLogs",
+    "scope": "human",
+    "method": "GET",
+    "template": "/projects/{project_id}/logs",
+    "path": {
+      "project_id": "prj_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": [],
+      "links": {},
+      "meta": {}
+    }
+  },
+  {
+    "id": "listUsers",
+    "scope": "human",
+    "method": "GET",
+    "template": "/users",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": [],
+      "links": {},
+      "meta": {}
+    }
+  },
+  {
+    "id": "getUser",
+    "scope": "human",
+    "method": "GET",
+    "template": "/users/{user_id}",
+    "path": {
+      "user_id": "usr_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "email_verified": true,
+        "email_verified_at": "2026-01-01T00:00:00Z",
+        "is_super_admin": true
+      }
+    }
+  },
+  {
+    "id": "updateUserPlatformRole",
+    "scope": "human",
+    "method": "PUT",
+    "template": "/users/{user_id}/platform-role",
+    "path": {
+      "user_id": "usr_01j5abcdefghjkmnpqrstvwxyz"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "is_super_admin": true
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "id": "usr_01j5abcdefghjkmnpqrstvwxyz",
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "email_verified": true,
+        "email_verified_at": "2026-01-01T00:00:00Z",
+        "is_super_admin": true
+      }
+    }
+  },
+  {
+    "id": "receiveElevenLabsCallback",
+    "scope": "public",
+    "method": "POST",
+    "template": "/wiki/providers/elevenlabs/callback",
+    "path": {},
+    "query": {},
+    "headers": {
+      "ElevenLabs-Signature": "fixture"
+    },
+    "paidStub": false,
+    "requestMedia": "application/octet-stream",
+    "body": "__BINARY__",
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "accepted": true,
+      "duplicate": true
+    }
+  },
+  {
+    "id": "internalWikiDispatch",
+    "scope": "internal",
+    "method": "POST",
+    "template": "/internal/wiki/dispatch",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "project_id": "fixture",
+      "api_key_id": "fixture",
+      "workspace_id": "fixture",
+      "actor": {
+        "operation_id": "fixture",
+        "claim_token": "fixture",
+        "fence": 1
+      },
+      "action": "fixture",
+      "arguments": {}
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {}
+    }
+  },
+  {
+    "id": "internalChatAttachmentResolve",
+    "scope": "internal",
+    "method": "POST",
+    "template": "/internal/chat-attachments/resolve",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "project_id": "prj_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+      "api_key_id": "key_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+      "workspace_id": "wsp_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+      "chat_id": "cht_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+      "message": "synthetic",
+      "idempotency_key": "fixture-request",
+      "attachment_ids": []
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "project_id": "prj_fixture",
+        "api_key_id": "key_fixture",
+        "input_id": "cmi_fixture",
+        "turn_id": "cmpl_fixture",
+        "message": "synthetic",
+        "prepared_input": "synthetic",
+        "manifest": [],
+        "accepted": true
+      }
+    }
+  },
+  {
+    "id": "checkAdmissionBilling",
+    "scope": "billing",
+    "method": "POST",
+    "template": "/internal/v1/billing/admissions/check",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "project_id": "fixture",
+      "api_key_id": "fixture",
+      "workspace_id": "fixture",
+      "chat_id": "fixture"
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "allowed": true
+      }
+    }
+  },
+  {
+    "id": "reserveBilling",
+    "scope": "billing",
+    "method": "POST",
+    "template": "/internal/v1/billing/reservations",
+    "path": {},
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "invocation_id": "fixture",
+      "owner_token": "fixture",
+      "project_id": "fixture",
+      "api_key_id": "fixture",
+      "workspace_id": "fixture",
+      "origin_type": "turn",
+      "origin_id": "fixture"
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "reservation_id": "bres_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "max_amount": "1",
+        "currency": "EUR",
+        "max_tokens": 0,
+        "max_price": {
+          "prompt": "1",
+          "completion": "1",
+          "request": "1"
+        },
+        "status": "held"
+      }
+    }
+  },
+  {
+    "id": "settleBilling",
+    "scope": "billing",
+    "method": "POST",
+    "template": "/internal/v1/billing/reservations/{reservation_id}/settle",
+    "path": {
+      "reservation_id": "bres_01ARZ3NDEKTSV4RRFFQ69G5FAV"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "invocation_id": "fixture",
+      "owner_token": "fixture",
+      "project_id": "fixture",
+      "api_key_id": "fixture",
+      "workspace_id": "fixture",
+      "origin_type": "turn",
+      "origin_id": "fixture"
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "reservation_id": "bres_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "status": "settled",
+        "notices": []
+      }
+    }
+  },
+  {
+    "id": "releaseBilling",
+    "scope": "billing",
+    "method": "POST",
+    "template": "/internal/v1/billing/reservations/{reservation_id}/release",
+    "path": {
+      "reservation_id": "bres_01ARZ3NDEKTSV4RRFFQ69G5FAV"
+    },
+    "query": {},
+    "headers": {},
+    "paidStub": false,
+    "requestMedia": "application/json",
+    "body": {
+      "invocation_id": "fixture",
+      "owner_token": "fixture",
+      "project_id": "fixture",
+      "api_key_id": "fixture",
+      "workspace_id": "fixture",
+      "origin_type": "turn",
+      "origin_id": "fixture"
+    },
+    "status": 200,
+    "media": "application/json",
+    "response": {
+      "data": {
+        "reservation_id": "bres_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "status": "released"
+      }
+    }
+  }
+]

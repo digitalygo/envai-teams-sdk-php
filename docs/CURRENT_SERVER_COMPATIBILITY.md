@@ -6,9 +6,11 @@ snapshots do not establish compatibility of previously published SDK packages.
 
 ## Contract snapshots
 
-[`openapi.yaml`](openapi.yaml) covers 150 HTTP operations; the SDK inventory
+[`openapi.yaml`](openapi.yaml) covers 150 HTTP operations; the original project-key inventory
 tracks 93 of them (90 callable, because three API-key management methods are
-human-session only and fail locally). [`events.json`](events.json)
+human-session only and fail locally in that client). The additional explicitly
+credential-scoped clients cover the full 150-operation union, without changing
+the original project client. See the README for their authentication boundaries. [`events.json`](events.json)
 and [`smidja-native.json`](smidja-native.json) describe ATP v3 and native task
 semantics, including explicit `native-tasks-v1` negotiation. The exact server
 revision, source paths, SHA-256 hashes, Git blob IDs and byte counts for all six
@@ -42,8 +44,8 @@ Call `$client->images()->getGeneration($record, requireEncryption: true)` to
 require an encrypted generation with a valid key. The SDK sends
 `require_encryption=1`; a 404 is surfaced as `NotFoundException` without retrying
 the read without the flag. Omitting the option preserves the previous request.
-Image-generation summaries and history require a human session and are not
-exposed by the PHP SDK.
+Image-generation summaries and history require the separate human-session
+client.
 
 ## Release baseline and unreleased source
 
@@ -58,8 +60,9 @@ Boundaries that matter when adopting them:
 - Chat crons have no public create operation and no operation that cancels an
   already admitted turn. Deleting a cron only fences occurrences not yet admitted.
 - Native background tasks remain opt-in (`EnvaiConfig(nativeTasks: true)`).
-- Only bearer or project-key operations are supported. Human-session
-  administration (API keys, companies, invitations) stays excluded.
+- The original project client remains bearer/project-key only. Human-session
+  administration (API keys, companies, invitations) is available exclusively
+  through the separately authenticated human client.
 - A 409 on message submission is surfaced as `ConflictException`. The SDK never
   stops the active turn and retries.
 - A rejected message (402 included) is never resent automatically.

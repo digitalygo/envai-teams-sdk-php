@@ -27,6 +27,8 @@ use Digitalygo\Envai\Http\StreamRequest;
  */
 final class CurlTransport implements EventStreamTransport, HttpTransport
 {
+    public function __construct(private readonly bool $allowProxy = true) {}
+
     private const MAX_BUFFERED_RESPONSE_BYTES = 64 * 1024 * 1024;
 
     /**
@@ -74,6 +76,9 @@ final class CurlTransport implements EventStreamTransport, HttpTransport
         $buffer = '';
 
         $options = CurlOptionsBuilder::forRequest($request);
+        if (! $this->allowProxy) {
+            $options[CURLOPT_PROXY] = '';
+        }
         $options[CURLOPT_HEADERFUNCTION] = function (\CurlHandle $handle, string $line) use ($collector): int {
             $collector->feed($line);
 
@@ -161,7 +166,11 @@ final class CurlTransport implements EventStreamTransport, HttpTransport
 
         curl_multi_add_handle($multi, $easy);
 
-        $connection = new CurlEventStreamConnection($easy, $multi, $request, CurlOptionsBuilder::forStream($request));
+        $options = CurlOptionsBuilder::forStream($request);
+        if (! $this->allowProxy) {
+            $options[CURLOPT_PROXY] = '';
+        }
+        $connection = new CurlEventStreamConnection($easy, $multi, $request, $options);
         // A rejected answer is received under a strict cap that is enforced
         // in the receive callback itself, so an errored answer can never be
         // buffered beyond it while the headers are awaited or the drain

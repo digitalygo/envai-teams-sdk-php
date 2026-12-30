@@ -934,3 +934,31 @@ Deleting a workspace or chat returns a `CleanupResult` with HTTP 200. Access is
 cut at once, but each `CleanupIntentState` stays `pending` until content removal
 is confirmed. A pending intent is not proof that content has been physically
 purged. Accounting rows are retained.
+
+### Additional credential-scoped contract clients
+
+The pinned 150-operation server snapshot is `3d0ea93c37c311d37311a352781117978d7c27b7`. The existing project client remains unchanged (93 discoverable operations, 90 callable). Its project-key scope does not gain session, public callback, or private service authority. The additional named methods cover the full pinned API union through separate credential-specific clients in `Digitalygo\Envai\Contract`:
+
+- `HumanSessionClient`: 100 named methods, 98 callable. `createImageGeneration` and `uploadImage` intentionally refuse locally because the server's paid boundary requires a project key. The existing project client provides these two operations.
+- `PublicCallbackClient`: 9 public/signed callback methods, without cookies or bearer credentials.
+- `InternalServiceClient`: 2 execution-plane operations, requiring a distinct `InternalServiceCredential` (not a project key).
+- `BillingServiceClient`: 4 service operations, requiring a distinct `BillingSigningSecret`; signs the exact transmitted path and JSON bytes with the server's HMAC protocol.
+
+Each named method validates path/query/header/body parameters and successful responses against the pinned OpenAPI contract. `JsonBody::object()` and `JsonBody::raw()` preserve explicit nulls versus absent keys. Successful responses expose their validated bytes and decoded `ContractResponse::json()` rather than a new DTO for every schema. `RawCallbackBody` preserves exact signed callback bytes, including binary data; the caller must supply the correct provider signature. Local validation does not replace server-side authorization or signature verification.
+
+Human usage (illustrative, not a live authentication request):
+
+```php
+use Digitalygo\Envai\Contract\HumanSessionClient;
+use Digitalygo\Envai\Contract\JsonBody;
+
+$human = new HumanSessionClient('https://your-teams-instance.example');
+$human->getAuthCsrf();
+$human->login(JsonBody::object(['email' => $email, 'password' => $password]));
+$human->getAuthCsrf(); // Explicit refresh after session rotation, before any mutation.
+$profile = $human->getAuthenticatedUser()->json();
+```
+
+The human cookie jar is isolated and in memory; origin, exact domain, path, expiry and Secure restrictions are enforced. Login must establish a rotated session. Login/logout/reset/registration attempts invalidate CSRF even when the outcome is uncertain; no mutation is retried or automatically replayed. A fresh explicit CSRF acquisition is required. Public and human clients require HTTPS except loopback HTTP for local testing; internal/billing constructors may explicitly opt into a fixed trusted private HTTP service. Default transports disable proxying and redirects. A custom transport must honor the fixed-origin and no-redirect/no-retry/no-proxy security contract. Do not mix project keys, human sessions, internal bearer credentials or billing signing secrets.
+
+Regenerate named operation wrappers from the pinned contract with `php tools/generate-scoped-contract-api.php` (then format with the repository's pinned Pint). The pinned mirror and 150-operation inventory remain unchanged.
