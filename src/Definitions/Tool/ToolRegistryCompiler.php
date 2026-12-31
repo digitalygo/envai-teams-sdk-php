@@ -6,6 +6,7 @@ namespace Digitalygo\Envai\Definitions\Tool;
 
 use Digitalygo\Envai\Definitions\Validation\DefinitionViolation;
 use Digitalygo\Envai\Models\Json\JsonObject;
+use Digitalygo\Envai\Models\Tool\ToolPiiPolicy;
 use Digitalygo\Envai\Tools\Contracts\ClientTool;
 use Digitalygo\Envai\Tools\Contracts\ClientToolFactory;
 use Digitalygo\Envai\Tools\Schema\ToolSchemaDocument;
@@ -161,12 +162,24 @@ final class ToolRegistryCompiler
                 continue;
             }
 
+            $pii = null;
+            if (is_array($entry) && array_key_exists('pii', $entry)) {
+                try {
+                    $pii = ToolPiiPolicy::fromArray(is_array($entry['pii']) ? $entry['pii'] : throw new \InvalidArgumentException('Invalid tool PII policy.'));
+                } catch (\InvalidArgumentException) {
+                    $violations[] = new DefinitionViolation($name, 'pii', 'tool.invalid_pii', 'Invalid tool PII policy.');
+
+                    continue;
+                }
+            }
+
             $definitions[$name] = new ToolDefinition(
                 localKey: $name,
                 handlerClass: $className,
                 description: $description,
                 parameters: new JsonObject($parameters),
                 timeoutSeconds: self::clampTimeout($timeout),
+                pii: $pii,
             );
         }
 

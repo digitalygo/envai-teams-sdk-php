@@ -6,15 +6,15 @@ snapshots do not establish compatibility of previously published SDK packages.
 
 ## Contract snapshots
 
-[`openapi.yaml`](openapi.yaml) covers 150 HTTP operations; the original project-key inventory
-tracks 93 of them (90 callable, because three API-key management methods are
+[`openapi.yaml`](openapi.yaml) covers 151 selected HTTP operations; the original project-key inventory
+tracks 94 of them (91 callable, because three API-key management methods are
 human-session only and fail locally in that client). The additional explicitly
-credential-scoped clients cover the full 150-operation union, without changing
+credential-scoped clients cover the full 151-operation selected union, without changing
 the original project client. See the README for their authentication boundaries. [`events.json`](events.json)
 and [`smidja-native.json`](smidja-native.json) describe ATP v3 and native task
 semantics, including explicit `native-tasks-v1` negotiation. The exact server
 revision, source paths, SHA-256 hashes, Git blob IDs and byte counts for all six
-contract snapshots (150 operations, six sources) are recorded in
+contract snapshots (151 selected operations, six source families) are recorded in
 [`provenance.json`](../tests/fixtures/current-server/provenance.json) and pinned
 to backend commit `3d0ea93c37c311d37311a352781117978d7c27b7`.
 See [native background task usage](BACKGROUND_TASKS.md) for opt-in behavior.

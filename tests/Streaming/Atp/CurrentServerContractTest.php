@@ -32,8 +32,8 @@ final class CurrentServerContractTest extends TestCase
         $this->assertSame('digitalygo/envai-teams', $provenance->repository);
         $this->assertSame('3d0ea93c37c311d37311a352781117978d7c27b7', $provenance->commit);
         $this->assertSame('b01d0fdcad65bf068b45ac57f9bbe7cc3fbf24f5', $provenance->base_commit);
-        $this->assertSame('pinned backend commit', $provenance->snapshot_status);
-        $this->assertSame(150, $provenance->operations);
+        $this->assertSame('pinned backend commit with protected-context HTTP projection', $provenance->snapshot_status);
+        $this->assertSame(151, $provenance->operations);
         $this->assertSame(file_get_contents(dirname(__DIR__, 3).'/docs/openapi.yaml'), file_get_contents(dirname(__DIR__, 3).'/resources/http/openapi.yaml'));
         $this->assertSame(file_get_contents(dirname(__DIR__, 3).'/docs/events.json'), file_get_contents(dirname(__DIR__, 2).'/fixtures/current-server/events.json'));
         $this->assertSame(['openapi.yaml', 'events.json', 'wiki.json', 'terminal-snapshot.json', 'events-v2.json', 'smidja-native.json'], array_keys(get_object_vars($provenance->sources)));

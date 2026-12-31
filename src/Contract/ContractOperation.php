@@ -18,6 +18,7 @@ enum ContractOperation: string
     case StartIndependentJob = 'startIndependentJob';
     case SendChatMessage = 'sendChatMessage';
     case RecoverChatDictionary = 'recoverChatDictionary';
+    case RecoverProtectedContext = 'recoverProtectedContext';
     case StreamChatEvents = 'streamChatEvents';
     case CancelChatTurn = 'cancelChatTurn';
     case SteerChatTurn = 'steerChatTurn';

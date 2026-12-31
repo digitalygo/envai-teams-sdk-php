@@ -26,6 +26,7 @@ final readonly class UserToolCreateRequest
         public string $kind = 'client',
         public ?string $description = null,
         public int $timeoutSeconds = 120,
+        public ?ToolPiiPolicy $pii = null,
     ) {}
 
     /**
@@ -43,6 +44,10 @@ final readonly class UserToolCreateRequest
 
         if ($this->description !== null) {
             $payload['description'] = $this->description;
+        }
+
+        if ($this->pii !== null) {
+            $payload['pii'] = $this->pii->toPayload();
         }
 
         return $payload;

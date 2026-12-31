@@ -54,8 +54,8 @@ final class InventoryTest extends TestCase
 
     public function test_full_server_contract_and_sdk_subset_sizes_are_explicit(): void
     {
-        $this->assertCount(150, self::openApiOperations());
-        $this->assertCount(93, OperationInventory::OPERATIONS);
+        $this->assertCount(151, self::openApiOperations());
+        $this->assertCount(94, OperationInventory::OPERATIONS);
     }
 
     /** @return array<string, array{method: string, path: string}> */

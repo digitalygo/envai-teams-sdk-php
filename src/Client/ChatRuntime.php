@@ -14,6 +14,7 @@ use Digitalygo\Envai\Models\Chat\ChatDictionaryResponse;
 use Digitalygo\Envai\Models\Chat\ChatMessageAccepted;
 use Digitalygo\Envai\Models\Chat\ChatMessageRequest;
 use Digitalygo\Envai\Models\Chat\DelegationRequest;
+use Digitalygo\Envai\Models\Chat\ProtectedContextSnapshot;
 use Digitalygo\Envai\Models\Chat\TaskSnapshot;
 use Digitalygo\Envai\Models\Chat\TurnDictionaryResponse;
 use Digitalygo\Envai\Streaming\Atp\AtpEventDecoder;
@@ -159,10 +160,11 @@ final class ChatRuntime
     /**
      * @param  list<string>  $attachmentIds
      * @param  array<string, string>|null  $dictionary
+     * @param  array<string, array{input?: list<string>, output?: list<string>}>|null  $toolPiiFields
      */
-    public function sendMessage(string $message, array $attachmentIds = [], ?string $idempotencyKey = null, ?bool $strictModel = null, ?string $model = null, ?bool $anonymize = null, #[\SensitiveParameter] ?array $dictionary = null): ChatMessageAccepted
+    public function sendMessage(string $message, array $attachmentIds = [], ?string $idempotencyKey = null, ?bool $strictModel = null, ?string $model = null, ?bool $anonymize = null, #[\SensitiveParameter] ?array $dictionary = null, #[\SensitiveParameter] ?ProtectedContextSnapshot $protectedContext = null, ?array $toolPiiFields = null, ?int $resumeAfterSeq = null): ChatMessageAccepted
     {
-        return $this->chats->sendMessage($this->chatId, new ChatMessageRequest($message, $attachmentIds, $strictModel, $model, $anonymize, $dictionary), $idempotencyKey);
+        return $this->chats->sendMessage($this->chatId, new ChatMessageRequest($message, $attachmentIds, $strictModel, $model, $anonymize, $dictionary, $protectedContext, $toolPiiFields, $resumeAfterSeq), $idempotencyKey);
     }
 
     /**
@@ -170,6 +172,11 @@ final class ChatRuntime
      * cumulative delta of one turn when $turnId is given. Delegates to
      * ChatsService::recoverDictionary().
      */
+    public function getProtectedContext(string $turnId): ProtectedContextSnapshot
+    {
+        return $this->chats->getProtectedContext($this->chatId, $turnId);
+    }
+
     public function recoverDictionary(?string $turnId = null): ChatDictionaryResponse|TurnDictionaryResponse
     {
         return $this->chats->recoverDictionary($this->chatId, $turnId);
@@ -181,11 +188,12 @@ final class ChatRuntime
      *
      * @param  list<string>  $attachmentIds
      * @param  array<string, string>|null  $dictionary
+     * @param  array<string, array{input?: list<string>, output?: list<string>}>|null  $toolPiiFields
      * @return \Generator<int, AtpEvent, mixed, void>
      */
-    public function sendAndStream(string $message, array $attachmentIds = [], ?string $idempotencyKey = null, ?bool $strictModel = null, ?string $model = null, ?bool $anonymize = null, #[\SensitiveParameter] ?array $dictionary = null): \Generator
+    public function sendAndStream(string $message, array $attachmentIds = [], ?string $idempotencyKey = null, ?bool $strictModel = null, ?string $model = null, ?bool $anonymize = null, #[\SensitiveParameter] ?array $dictionary = null, #[\SensitiveParameter] ?ProtectedContextSnapshot $protectedContext = null, ?array $toolPiiFields = null, ?int $resumeAfterSeq = null): \Generator
     {
-        return $this->runtime($attachmentIds, $idempotencyKey, $strictModel, $model, $anonymize, $dictionary)->sendAndStream($message);
+        return $this->runtime($attachmentIds, $idempotencyKey, $strictModel, $model, $anonymize, $dictionary, $protectedContext, $toolPiiFields, $resumeAfterSeq)->sendAndStream($message);
     }
 
     /**
@@ -195,23 +203,25 @@ final class ChatRuntime
     /**
      * @param  list<string>  $attachmentIds
      * @param  array<string, string>|null  $dictionary
+     * @param  array<string, array{input?: list<string>, output?: list<string>}>|null  $toolPiiFields
      */
-    public function sendAndWait(string $message, array $attachmentIds = [], ?string $idempotencyKey = null, ?bool $strictModel = null, ?string $model = null, ?bool $anonymize = null, #[\SensitiveParameter] ?array $dictionary = null): TurnResult
+    public function sendAndWait(string $message, array $attachmentIds = [], ?string $idempotencyKey = null, ?bool $strictModel = null, ?string $model = null, ?bool $anonymize = null, #[\SensitiveParameter] ?array $dictionary = null, #[\SensitiveParameter] ?ProtectedContextSnapshot $protectedContext = null, ?array $toolPiiFields = null, ?int $resumeAfterSeq = null): TurnResult
     {
-        return $this->runtime($attachmentIds, $idempotencyKey, $strictModel, $model, $anonymize, $dictionary)->sendAndWait($message);
+        return $this->runtime($attachmentIds, $idempotencyKey, $strictModel, $model, $anonymize, $dictionary, $protectedContext, $toolPiiFields, $resumeAfterSeq)->sendAndWait($message);
     }
 
     /**
      * @param  list<string>  $attachmentIds
      * @param  array<string, string>|null  $dictionary
+     * @param  array<string, array{input?: list<string>, output?: list<string>}>|null  $toolPiiFields
      */
-    private function runtime(array $attachmentIds, ?string $idempotencyKey, ?bool $strictModel, ?string $model, ?bool $anonymize = null, #[\SensitiveParameter] ?array $dictionary = null): ChatTurnRuntime
+    private function runtime(array $attachmentIds, ?string $idempotencyKey, ?bool $strictModel, ?string $model, ?bool $anonymize = null, #[\SensitiveParameter] ?array $dictionary = null, #[\SensitiveParameter] ?ProtectedContextSnapshot $protectedContext = null, ?array $toolPiiFields = null, ?int $resumeAfterSeq = null): ChatTurnRuntime
     {
         $dictionary = ChatMessageRequest::validateDictionary($dictionary, $anonymize === true);
 
         return new ChatTurnRuntime(
             $this->events(),
-            new ChatsMessageSender($this->chats, $attachmentIds, $idempotencyKey, $strictModel, $model, $anonymize, $dictionary),
+            new ChatsMessageSender($this->chats, $attachmentIds, $idempotencyKey, $strictModel, $model, $anonymize, $dictionary, $protectedContext, $toolPiiFields, $resumeAfterSeq),
             $this->chatId,
             retainReplay: $idempotencyKey !== null,
         );

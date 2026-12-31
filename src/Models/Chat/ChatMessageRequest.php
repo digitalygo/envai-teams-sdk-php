@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Digitalygo\Envai\Models\Chat;
 
 use Digitalygo\Envai\Models\Internal\DictionaryValidator;
+use Digitalygo\Envai\Models\Json\JsonObject;
+use Digitalygo\Envai\Models\Tool\ToolPiiPolicy;
 
 /**
  * Payload to send a user message to a chat. The message opens a turn and
@@ -25,6 +27,7 @@ final readonly class ChatMessageRequest
     /**
      * @param  array<mixed>  $attachmentIds
      * @param  array<string, string>|null  $dictionary
+     * @param  array<mixed>|null  $toolPiiFields
      */
     public function __construct(
         public string $message,
@@ -33,8 +36,40 @@ final readonly class ChatMessageRequest
         public ?string $model = null,
         public ?bool $anonymize = null,
         #[\SensitiveParameter] ?array $dictionary = null,
+        #[\SensitiveParameter] public ?ProtectedContextSnapshot $protectedContext = null,
+        public ?array $toolPiiFields = null,
+        public ?int $resumeAfterSeq = null,
     ) {
         $this->dictionary = self::validateDictionary($dictionary, $anonymize === true);
+        if ($protectedContext !== null && $anonymize !== true) {
+            throw new \InvalidArgumentException('Protected context requires anonymize=true.');
+        }
+        if ($protectedContext !== null) {
+            foreach ($this->dictionary ?? [] as $placeholder => $original) {
+                if (array_key_exists($placeholder, $protectedContext->dictionary) && $protectedContext->dictionary[$placeholder] !== $original) {
+                    throw new \InvalidArgumentException('Cannot rebind a certified dictionary placeholder.');
+                }
+            }
+        }
+        if ($resumeAfterSeq !== null && ($anonymize !== true || $resumeAfterSeq < 0 || $resumeAfterSeq > 4503599627370495 || ($protectedContext !== null && $resumeAfterSeq < $protectedContext->context->sourceSeq))) {
+            throw new \InvalidArgumentException('Invalid protected resume sequence.');
+        }
+        if ($toolPiiFields !== null) {
+            if ($anonymize !== true || count($toolPiiFields) > 256) {
+                throw new \InvalidArgumentException('Tool PII selections require anonymize=true and at most 256 tools.');
+            }
+            foreach ($toolPiiFields as $tool => $selection) {
+                if (! is_string($tool) || $tool === '' || ! is_array($selection) || array_diff(array_keys($selection), ['input', 'output']) !== []) {
+                    throw new \InvalidArgumentException('Invalid tool PII selections.');
+                }
+                foreach ($selection as $paths) {
+                    if (! is_array($paths)) {
+                        throw new \InvalidArgumentException('Invalid tool PII selections.');
+                    }
+                    ToolPiiPolicy::validateSelection($paths);
+                }
+            }
+        }
         if (! array_is_list($attachmentIds)) {
             throw new \InvalidArgumentException('Attachment IDs must be a list.');
         }
@@ -70,6 +105,6 @@ final readonly class ChatMessageRequest
      */
     public function toArray(): array
     {
-        return ['message' => $this->message] + ($this->anonymize === null ? [] : ['anonymize' => $this->anonymize]) + ($this->strictModel === null ? [] : ['strict_model' => $this->strictModel]) + ($this->model === null ? [] : ['model' => $this->model]) + ($this->attachmentIds === [] ? [] : ['attachment_ids' => $this->attachmentIds]) + ($this->dictionary === null ? [] : ['dictionary' => (object) $this->dictionary]);
+        return ['message' => $this->message] + ($this->anonymize === null ? [] : ['anonymize' => $this->anonymize]) + ($this->strictModel === null ? [] : ['strict_model' => $this->strictModel]) + ($this->model === null ? [] : ['model' => $this->model]) + ($this->attachmentIds === [] ? [] : ['attachment_ids' => $this->attachmentIds]) + ($this->dictionary === null ? [] : ['dictionary' => (object) $this->dictionary]) + ($this->protectedContext === null ? [] : ['protected_context' => $this->protectedContext->toPayload()]) + ($this->toolPiiFields === null ? [] : ['tool_pii_fields' => new JsonObject(array_map(static fn (mixed $selection): JsonObject => new JsonObject(is_array($selection) ? $selection : throw new \InvalidArgumentException('Invalid tool PII selections.')), $this->toolPiiFields))]) + ($this->resumeAfterSeq === null ? [] : ['resume_after_seq' => $this->resumeAfterSeq]);
     }
 }

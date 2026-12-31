@@ -13,9 +13,10 @@ $client = new EnvaiClient(new EnvaiConfig(
 ## Current alpha source snapshot
 
 This unreleased source is pinned to backend commit
-`3d0ea93c37c311d37311a352781117978d7c27b7`. The bundled contract lists 150 server
-operations, while `OperationInventory` keeps its explicit 93-operation SDK
-subset (90 callable project-key operations; three API-key management methods
+`3d0ea93c37c311d37311a352781117978d7c27b7`. The bundled contract now projects 151 selected operations (original 150 plus the
+protected-context recovery operation and updated PII schemas), while
+`OperationInventory` keeps its explicit 94-operation SDK subset (91 callable
+through their respective credentials; three API-key management methods
 fail locally). The inventory excludes the backend image-notification receiver,
 which is not a consumer SDK method. This source does not imply a new tag,
 Packagist version, deployment or live paid turn.
@@ -122,3 +123,15 @@ the current chat mapping or, with a turn ID, the mapping delta for that turn.
 Completion snapshots expose the opt-in flag and dictionary revision, not the
 dictionary values. A restore assistant context item can include previously
 recorded `toolCalls`; omit these from compacted context items.
+
+## Protected context HTTP projection
+
+See README for the client-held receipt and tool field policy APIs. The original source
+commit above remains the pin of unchanged contract families. The newer OpenAPI
+source commit and SHA-256 are in the provenance file. The SDK's HTTP mirror is a
+derived contract, not the complete newer backend snapshot. To regenerate, run:
+
+```sh
+python3 tools/project-protected-context-contract.py original-pinned-openapi.yaml current-canonical-openapi.yaml <canonical-commit-sha>
+php tools/generate-scoped-contract-api.php
+```

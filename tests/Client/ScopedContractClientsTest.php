@@ -46,7 +46,7 @@ final class ScopedContractClientsTest extends TestCase
         sort($ids);
         sort($cases);
         self::assertSame($ids, $cases);
-        self::assertCount(150, $cases);
+        self::assertCount(151, $cases);
         $schema = new ContractSchema;
         $scopes = [ContractScope::HumanSession->value => [HumanSessionClient::class, 100], ContractScope::PublicCallback->value => [PublicCallbackClient::class, 9], ContractScope::InternalService->value => [InternalServiceClient::class, 2], ContractScope::BillingService->value => [BillingServiceClient::class, 4]];
         $union = array_diff(array_keys(OperationInventory::OPERATIONS), ['createApiKey', 'listApiKeys', 'deleteApiKey']);

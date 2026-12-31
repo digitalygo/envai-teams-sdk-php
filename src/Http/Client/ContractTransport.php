@@ -124,7 +124,7 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
             $nativeFeature = 'independent_jobs';
         } elseif (preg_match('#/chats/[^/]+/classify-choice$#', $uri)) {
             $nativeFeature = 'finite_choice_classification';
-        } elseif (strtoupper($request->method) === 'GET' && preg_match('#/chats/[^/]+/dictionary$#', (string) parse_url($uri, PHP_URL_PATH))) {
+        } elseif (strtoupper($request->method) === 'GET' && preg_match('#/chats/[^/]+/(?:dictionary|protected-context)$#', (string) parse_url($uri, PHP_URL_PATH))) {
             // Dictionary recovery is gated by the contract 3
             // pii_anonymization capability, not by the nativeTasks
             // extension. Assigning the route feature requires the
@@ -134,10 +134,10 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
             // generic contract rejection for unknown contract 3 routes.
             // Contract 2 is still rejected below, so no v2 downgrade
             // happens and no fallback request is attempted.
-            $nativeFeature = 'pii_anonymization';
+            $nativeFeature = str_ends_with((string) parse_url($uri, PHP_URL_PATH), '/protected-context') ? 'protected_client_context_v1' : 'pii_anonymization';
         }
-        if ($nativeFeature !== null && ($this->version !== 3 || ($nativeFeature !== 'pii_anonymization' && ! $this->nativeTasks))) {
-            throw new ContractCompatibilityException($nativeFeature === 'pii_anonymization'
+        if ($nativeFeature !== null && ($this->version !== 3 || (! in_array($nativeFeature, ['pii_anonymization', 'protected_client_context_v1'], true) && ! $this->nativeTasks))) {
+            throw new ContractCompatibilityException(in_array($nativeFeature, ['pii_anonymization', 'protected_client_context_v1'], true)
                 ? 'Dictionary recovery requires contract 3.'
                 : 'Native background operations require contract 3 with nativeTasks enabled.');
         }
@@ -249,7 +249,7 @@ final class ContractTransport implements EventStreamTransport, HttpTransport
         // A dictionary 404 with an explicit contract response version
         // conflict is a compatibility failure, not resource absence: the
         // verified NotFound path requires no conflicting version signal.
-        if ($nativeFeature === 'pii_anonymization' && $response->status === 404) {
+        if (in_array($nativeFeature, ['pii_anonymization', 'protected_client_context_v1'], true) && $response->status === 404) {
             $this->assertDictionaryErrorVersion($response);
         }
         if ($response->status >= 200 && $response->status < 300) {

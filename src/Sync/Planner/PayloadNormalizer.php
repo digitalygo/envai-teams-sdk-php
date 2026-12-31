@@ -90,6 +90,15 @@ final class PayloadNormalizer
      */
     private static function normalizeTool(array $payload): array
     {
+        if (isset($payload['pii']) && is_array($payload['pii'])) {
+            $input = $payload['pii']['input'] ?? [];
+            $output = $payload['pii']['output'] ?? [];
+            if ($input === [] && $output === []) {
+                unset($payload['pii']);
+            } else {
+                $payload['pii'] = ['input' => $input, 'output' => $output];
+            }
+        }
         if (array_key_exists('description', $payload) && $payload['description'] === null) {
             unset($payload['description']);
         }

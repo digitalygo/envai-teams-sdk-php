@@ -16,6 +16,7 @@ use Digitalygo\Envai\Models\Common\OptionalField;
 use Digitalygo\Envai\Models\Team\TeamCreateRequest;
 use Digitalygo\Envai\Models\Team\TeamMemberCreateRequest;
 use Digitalygo\Envai\Models\Team\TeamUpdateRequest;
+use Digitalygo\Envai\Models\Tool\ToolPiiPolicy;
 use Digitalygo\Envai\Models\Tool\UserToolCreateRequest;
 use Digitalygo\Envai\Models\Tool\UserToolUpdateRequest;
 use Digitalygo\Envai\Sync\Reconciler\RemoteNameReader;
@@ -191,6 +192,7 @@ final class ClientRemoteWriter implements RemoteNameReader, RemoteWriter
             kind: self::stringField($payload, 'kind'),
             description: self::nullableStringField($payload, 'description'),
             timeoutSeconds: self::intField($payload, 'timeout_seconds', 120),
+            pii: array_key_exists('pii', $payload) ? ToolPiiPolicy::fromArray(self::arrayField($payload, 'pii', [])) : null,
         );
     }
 
@@ -203,6 +205,7 @@ final class ClientRemoteWriter implements RemoteNameReader, RemoteWriter
             description: self::optional($payload, 'description', self::nullableStringMapper(...)),
             parameters: self::optional($payload, 'parameters', self::arrayMapper('parameters')),
             timeoutSeconds: self::optional($payload, 'timeout_seconds', self::intMapper('timeout_seconds')),
+            pii: self::optional($payload, 'pii', static fn (mixed $value): ToolPiiPolicy => ToolPiiPolicy::fromArray(self::arrayValue($value, 'pii'))),
         );
     }
 

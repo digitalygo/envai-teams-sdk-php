@@ -26,6 +26,7 @@ final class OperationInventory
         'startIndependentJob' => ['method' => 'POST', 'path' => '/atp/v3/chats/{chat_id}/jobs'],
         'sendChatMessage' => ['method' => 'POST', 'path' => '/atp/v3/chats/{chat_id}/messages'],
         'recoverChatDictionary' => ['method' => 'GET', 'path' => '/atp/v3/chats/{chat_id}/dictionary'],
+        'recoverProtectedContext' => ['method' => 'GET', 'path' => '/atp/v3/chats/{chat_id}/protected-context'],
         'streamChatEvents' => ['method' => 'GET', 'path' => '/atp/v3/chats/{chat_id}/events'],
         'cancelChatTurn' => ['method' => 'POST', 'path' => '/atp/v3/chats/{chat_id}/cancel'],
         'steerChatTurn' => ['method' => 'POST', 'path' => '/atp/v3/chats/{chat_id}/steer'],

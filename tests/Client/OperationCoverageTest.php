@@ -50,6 +50,7 @@ final class OperationCoverageTest extends TestCase
         foreach ($inventory['operations'] as $operation) {
             $expected[$operation['id']] = ['method' => $operation['method'], 'path' => $operation['path']];
         }
+        $expected['recoverProtectedContext'] = ['method' => 'GET', 'path' => '/atp/v3/chats/{chat_id}/protected-context'];
         $actual = OperationInventory::OPERATIONS;
         ksort($expected);
         ksort($actual);

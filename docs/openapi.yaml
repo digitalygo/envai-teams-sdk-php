@@ -607,8 +607,16 @@ paths:
         Existing `Idempotency-Key` lookup and policy comparison happen before fresh catalog or model checks. The exact
         `model`, `strict_model` and native-task policy participate in idempotency; a different or omitted model returns 409.
         New admissions check catalog health, then known id, availability and compatibility. 422 validation errors use
-        `invalid_model`, `unknown_model`, `model_unavailable` and `model_incompatible`; an unreadable Teams catalog returns
+        `invalid_model`, `unknown_model`, `model_unavailable`, `model_incompatible`, `invalid_reasoning_effort`, `unsupported_reasoning_effort`, `invalid_max_output_tokens` and `unsupported_max_output_tokens`; an unreadable Teams catalog returns
         503 `server_error`/`model_catalog_unavailable`. There is no `model_not_selectable` error and no client-list gate.
+
+        Explicit `max_output_tokens` is a positive integer bound to an exact model and its managed OpenRouter route. It
+        must support literal `max_tokens` and its known `max_completion_tokens` limit. Omission retains existing behavior.
+        A provider length stop is terminal `max_output_tokens_incomplete`, not a successful partial result.
+        An imported first message must include the exact returned `context_digest` and Idempotency-Key; standalone
+        `context_summary: true` also requires a fresh dedicated tool-free chat and Idempotency-Key. Both are plain,
+        without attachments or anonymization, and incompatible with each other. These policy fields are idempotency-bound.
+        The summary body has an 8 MiB hard limit, with catalog context-budget estimation before admission.
 
         '
       tags:
@@ -625,7 +633,7 @@ paths:
           minLength: 1
           maxLength: 255
           pattern: ^[!-~]+$
-        description: Required with attachment_ids; reuse on deliberate retry to recover the same accepted turn. The exact model, strict_model and native-task policy are bound to the durable admission and replay before fresh catalog selection.
+        description: Required with attachment_ids, context_digest, context_summary, protected_context, resume_after_seq or nonempty tool_pii_fields. Reuse on deliberate retry to recover the exact accepted turn. Explicit turn policy is bound to the durable fingerprint.
       requestBody:
         required: true
         content:
@@ -677,7 +685,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFoundError'
         '409':
-          description: A turn is already in progress for this chat
+          description: Turn in progress, changed idempotency policy, or fresh/imported/protected context conflict (protected_context_conflict).
           content:
             application/json:
               schema:
@@ -689,7 +697,7 @@ paths:
                   message: A turn is already in progress for this chat.
                   details: null
         '422':
-          description: Invalid message or exact model selection
+          description: Invalid message, exact model selection, tool PII selection or protected context (invalid_protected_context)
           content:
             application/json:
               schema:
@@ -797,6 +805,63 @@ paths:
           $ref: '#/components/responses/ContractUpgradeRequired'
         '503':
           description: Dictionary state is missing, expired, corrupt, or unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /atp/v3/chats/{chat_id}/protected-context:
+    get:
+      operationId: recoverProtectedContext
+      summary: Recover the certified protected conversation context
+      description: >-
+        Returns a matching terminal turn's protected conversation history, full chat-local dictionary and
+        integrity receipt as a single snapshot. Store the snapshot atomically on the trusted client.
+        The response is private, not cacheable, and must not be sent to a model or logged.
+      tags:
+      - Chat execution
+      parameters:
+      - $ref: '#/components/parameters/ChatId'
+      - $ref: '#/components/parameters/ContractVersion'
+      - name: turn_id
+        in: query
+        required: true
+        schema:
+          type: string
+          pattern: ^cmpl_[0-7][0-9a-hjkmnp-tv-zA-HJ-KMNP-TV-Z]{25}$
+      responses:
+        '200':
+          description: Certified protected context and dictionary snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtectedContextResponse'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Envai-Contract-Version:
+              schema:
+                type: string
+                const: '3'
+        '400':
+          $ref: '#/components/responses/UnsupportedContractVersion'
+        '401':
+          $ref: '#/components/responses/UnauthenticatedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          description: Requested turn does not have the matching certified terminal context (protected_context_unavailable)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '426':
+          $ref: '#/components/responses/ContractUpgradeRequired'
+        '503':
+          description: Protected context or dictionary is unavailable (protected_context_unavailable)
           content:
             application/json:
               schema:
@@ -967,7 +1032,13 @@ paths:
         because duplicates do not return the original success response. A duplicate while the turn is active answers
         409 `tool_already_resolved`, a late output after the timeout answers 409 `tool_timed_out`; after the terminal
         event the same `call_id` answers 404, as does an unknown `call_id` or one belonging to a different chat,
-        without leaking existence. Success answers 204 No Content and echoes `agent.tool.result` on the stream.
+        without leaking existence. On an active `client-inference-live`, `local-delegations`, or `local-operations`
+        turn, the request must carry a single `X-Envai-Turn-Proof` header matching the `turn_proof` secret from the
+        WebSocket `begin` frame or the initial `POST /local-operations` header (verified against its server-side
+        SHA-256 digest without logging), and on an active `client-inference-live` turn it must also come from the
+        originating API key; missing, mismatched, oversized, or revoked proofs (or a different API key on live) fail
+        closed with 409 `local_delegation_unavailable`. Ordinary turns do not require `X-Envai-Turn-Proof`. Success
+        answers 204 No Content and echoes `agent.tool.result` on the stream.
 
         '
       tags:
@@ -975,6 +1046,15 @@ paths:
       parameters:
       - $ref: '#/components/parameters/ChatId'
       - $ref: '#/components/parameters/ContractVersion'
+      - name: X-Envai-Turn-Proof
+        in: header
+        required: false
+        schema:
+          type: string
+          minLength: 32
+          maxLength: 128
+          pattern: ^[A-Za-z0-9_-]+$
+        description: Optional per-turn proof secret matching the `turn_proof` value sent on the initiating `client-inference-live` or `local-delegations` WebSocket `begin` frame or the `X-Envai-Turn-Proof` header sent on the initial `POST /local-operations` request. Required for `tool-output` during an active `client-inference-live` (from the originating API key), `local-delegations`, or `local-operations` turn; hashed server-side and never logged.
       requestBody:
         required: true
         content:
@@ -1000,7 +1080,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFoundError'
         '409':
-          description: The tool call is already resolved or timed out
+          description: The tool call is already resolved (`tool_already_resolved`), timed out (`tool_timed_out`), or missing/mismatched/revoked `X-Envai-Turn-Proof` on a bound turn (`local_delegation_unavailable`)
           content:
             application/json:
               schema:
@@ -1207,6 +1287,14 @@ paths:
         cohort synthesis and final task output semantics. Workflows relying on these semantics must require that feature
         in addition to cross_team_delegation. The delegation_notify_origin feature allows optional notification
         suppression without changing final-job results. These additive features do not change contract version 3.
+        The turn_model_override feature is an additive discovery marker advertised on every v3 response, independent of
+        native-tasks-v1 (legacy v2 never advertises it), for clients meeting both old and new server deployments. It is
+        not a mandatory negotiation switch for existing callers of the exact model field and is not a precondition
+        enforced by the server. Because old gateway builds ignore unknown model fields and a different replica
+        receiving POST can disagree, deploy homogeneous gateway fleets before new clients rely on GET capabilities.
+        When `X-Envai-Contract-Version: 3` and `X-Envai-Extensions: native-tasks-v1` are present, v3 capabilities
+        also advertise both `local_first_operations` (for `POST /atp/v3/chats/{chat_id}/local-operations`) and
+        `local_first_delegations` (for `GET /atp/v3/chats/{chat_id}/local-delegations`).
 
         '
       tags:
@@ -1453,7 +1541,7 @@ paths:
         per project, and not be a reserved platform tool name (`read`, `list`, `stat`, `write`, `execute`, `wiki_read`,
         `wiki_ls`, `wiki_write`, `skill_read`, `skill_list`, `skill_write`, `exa_search`, `exa_contents`, `calculator`,
         `convert_units`, `delegate_task`, `set_chat_title`, `cron`). `set_chat_title` is a built-in `server` tool
-        available only to the orchestrator, never a `client` tool. The native `cron` tool is not registered here;
+        available only to the orchestrator unless its `permissions.set_chat_title` is explicitly false, never a `client` tool. The native `cron` tool is not registered here;
         it is enabled per agent through `tools_enabled` and derived permissions. `parameters` must be a JSON Schema
         with root type `object`; `timeout_seconds` defaults to 120 and is capped at 600.
       tags:
@@ -11491,6 +11579,140 @@ components:
           default: native
           description: Optional upload handling mode. Omitting it or using native stores the original unchanged and reports conversion status not_required. The deprecated protected_text mode accepts digital PDFs only (at most 5 MiB and 200 pages, every page must carry extractable text and no raster image may be detected) and marks the attachment so it is never projected into turn input as native content. The mode participates in upload idempotency; a protected upload cannot be replayed as native nor the reverse. Successful protected responses add mode protected_text and report conversion status completed reserved for bounded local PDF validation, never OCR or analysis; native responses omit mode and remain not_required.
       additionalProperties: false
+    ProtectedContextMessage:
+      type: object
+      additionalProperties: false
+      required: [role, content]
+      properties:
+        role:
+          type: string
+          enum: [system, user, assistant, tool]
+        content:
+          type: string
+        compact:
+          type: boolean
+        attachment:
+          type: boolean
+        tool_calls:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, arguments]
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              arguments:
+                type: string
+                description: JSON-encoded tool arguments as stored in certified context.
+        tool_call_id:
+          type: string
+    ProtectedContextInput:
+      type: object
+      additionalProperties: false
+      required: [turn_id, messages, dictionary_revision, receipt, dictionary, source_seq]
+      properties:
+        turn_id:
+          type: string
+          pattern: ^cmpl_[0-7][0-9a-hjkmnp-tv-zA-HJ-KMNP-TV-Z]{25}$
+        source_seq:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: Certified sequence of the terminal event associated with this snapshot.
+        messages:
+          type: array
+          minItems: 1
+          maxItems: 8192
+          items:
+            $ref: '#/components/schemas/ProtectedContextMessage'
+        dictionary_revision:
+          type: integer
+          minimum: 1
+        receipt:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Opaque scope-bound integrity receipt issued by Envai Teams. Never fabricate or modify.
+        dictionary:
+          $ref: '#/components/schemas/PIIDictionary'
+          description: Exact complete dictionary certified by this receipt; forward unchanged.
+    ProtectedContextResponse:
+      type: object
+      additionalProperties: false
+      required: [turn_id, messages, dictionary_revision, receipt, dictionary, source_seq]
+      properties:
+        turn_id:
+          type: string
+          pattern: ^cmpl_[0-7][0-9a-hjkmnp-tv-zA-HJ-KMNP-TV-Z]{25}$
+        source_seq:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: Certified sequence of the terminal event associated with this snapshot.
+        messages:
+          type: array
+          minItems: 1
+          maxItems: 8192
+          items:
+            $ref: '#/components/schemas/ProtectedContextMessage'
+        dictionary_revision:
+          type: integer
+          minimum: 1
+        receipt:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Opaque scope-bound integrity receipt issued by Envai Teams. Never fabricate or modify.
+        dictionary:
+          $ref: '#/components/schemas/PIIDictionary'
+    ToolPIIFieldMode:
+      type: string
+      enum: [none, required, optional]
+      description: >-
+        none never analyzes the field; required always analyzes the field (a tool with required fields fails closed if invoked without a protected turn);
+        optional is analyzed only after an authorized selection for the current request.
+    ToolPIIFieldMap:
+      type: object
+      description: JSON Pointer field paths to modes. Array wildcard * selects array elements. Unlisted paths default to none. Paths may have at most 32 segments and 512 UTF-8 bytes; overlapping ancestor/descendant rules are rejected.
+      maxProperties: 256
+      propertyNames:
+        maxLength: 512
+        pattern: "^/(?:[^/~]|~[01])+(?:/(?:[^/~]|~[01])+)*$"
+      additionalProperties:
+        $ref: '#/components/schemas/ToolPIIFieldMode'
+    ToolPIIPolicy:
+      type: object
+      additionalProperties: false
+      properties:
+        input:
+          $ref: '#/components/schemas/ToolPIIFieldMap'
+        output:
+          $ref: '#/components/schemas/ToolPIIFieldMap'
+      description: Trusted tool-author policy. Missing or empty policy and unlisted fields default to none. Null is invalid; on update an empty object clears the policy.
+    ToolPIISelection:
+      type: object
+      additionalProperties: false
+      properties:
+        input:
+          type: array
+          uniqueItems: true
+          maxItems: 256
+          items:
+            type: string
+            maxLength: 512
+            pattern: "^/(?:[^/~]|~[01])+(?:/(?:[^/~]|~[01])+)*$"
+        output:
+          type: array
+          uniqueItems: true
+          maxItems: 256
+          items:
+            type: string
+            maxLength: 512
+            pattern: "^/(?:[^/~]|~[01])+(?:/(?:[^/~]|~[01])+)*$"
+      description: Select declared optional fields for the current turn only; required cannot be disabled.
     ChatMessageRequest:
       type: object
       description: User text and IDs of ready native original attachments from this chat, scoped by project. Requires
@@ -11500,6 +11722,51 @@ components:
         attachments are rejected rather than passed through. Optional anonymize is a strict boolean defaulting to
         false. The protected route accepts up to 8 MiB; the legacy body limit remains unchanged when anonymize is
         absent or false. Optional `model` is an exact catalog id and never a provider selector.
+      dependentRequired:
+        reasoning_effort: [model]
+        context_digest: [model]
+        context_summary: [model]
+        max_output_tokens: [model]
+      allOf:
+      - if:
+          anyOf:
+          - required: [context_digest]
+          - required: [context_summary]
+        then:
+          properties:
+            attachment_ids:
+              maxItems: 0
+            anonymize:
+              const: false
+            dictionary:
+              maxProperties: 0
+      - not:
+          required: [context_digest, context_summary]
+      - if:
+          required: [protected_context]
+        then:
+          required: [anonymize]
+          properties:
+            anonymize:
+              const: true
+          not:
+            anyOf:
+            - required: [context_digest]
+            - required: [context_summary]
+      - if:
+          required: [resume_after_seq]
+        then:
+          required: [anonymize]
+          properties:
+            anonymize:
+              const: true
+      - if:
+          required: [tool_pii_fields]
+        then:
+          required: [anonymize]
+          properties:
+            anonymize:
+              const: true
       required:
       - message
       properties:
@@ -11520,8 +11787,24 @@ components:
           minLength: 1
           not:
             pattern: "^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]|[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]$"
-          description: Exact case-sensitive nonempty llm catalog id that pins this turn. Omitted keeps the configured or default cascade. No trimming, coercion, normalization, prefix stripping, provider, host or route selection is applied.
+          description: Optional per-turn model override (advertised by the additive turn_model_override capability for clients meeting both old and new deployments, not a server-enforced precondition or mandatory negotiation switch for existing callers). Exact case-sensitive nonempty llm catalog id that pins this turn. Omitted keeps the configured or default cascade. No trimming, coercion, normalization, prefix stripping, provider, host or route selection is applied.
           example: vendor/not-in-client-list
+        reasoning_effort:
+          type: string
+          enum: [default, none, minimal, low, medium, high, xhigh, max]
+          description: Optional root-only per-message effort for exact model on managed OpenRouter. Omitted preserves agent configuration; default explicitly selects upstream default. Concrete levels must appear in reasoning_efforts. Unsupported selections return 422 before admission.
+        context_digest:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          description: Required on the first exact-model turn consuming an imported context receipt, with Idempotency-Key. Omitted on subsequent turns except matching accepted replay. Never combined with context_summary or anonymization/attachments.
+        context_summary:
+          type: boolean
+          const: true
+          description: Explicit standalone fresh-chat summary, exact model, Idempotency-Key and tool-free dedicated team required. 8 MiB hard request limit and catalog context estimate; no attachments, digest or anonymization. Omit for all ordinary turns.
+        max_output_tokens:
+          type: integer
+          minimum: 1
+          description: Optional positive explicit root output limit, exact model and literal max_tokens support on the managed OpenRouter route required; may not exceed known max_completion_tokens. Omission retains existing behavior, unsupported choices return 422.
         strict_model:
           type: boolean
           default: false
@@ -11534,10 +11817,24 @@ components:
           type: boolean
           default: false
           description: Strict opt-in. Non-boolean values are rejected with 422 invalid_anonymize.
+        resume_after_seq:
+          type: integer
+          minimum: 0
+          maximum: 4503599627370495
+          description: Protected-turn client cursor, including any subsequently observed failed-turn events. Cannot precede the certified source_seq. Bound to idempotency; new admitted events advance monotonically from it without replaying prior turns.
+        protected_context:
+          $ref: '#/components/schemas/ProtectedContextInput'
+          description: Previously certified context, including its exact complete dictionary, forwarded unchanged on a protected turn. Requires Idempotency-Key. Only new material is analyzed.
+        tool_pii_fields:
+          type: object
+          maxProperties: 256
+          description: Optional per-tool selection of declared optional fields for this turn only.
+          additionalProperties:
+            $ref: '#/components/schemas/ToolPIISelection'
         dictionary:
           type: object
           maxProperties: 10000
-          description: Optional seed overlay of up to 10000 canonical placeholders, with values up to 4096 runes and an aggregate limit of 1048576 runes. Non-empty mappings require anonymize=true.
+          description: Optional append-only seed overlay (including additions after the certified context, when present) of up to 10000 canonical placeholders, with values up to 4096 runes and an aggregate limit of 1048576 runes. Non-empty mappings require anonymize=true.
           propertyNames:
             pattern: ^\[(AGE|AMOUNT|BUILDINGNUM|CATASTO|CF|CITY|CREDITCARDNUMBER|DATE|DOCID|EMAIL|FULLNAME|GENDER|IBAN|ID_DOC|IPADDR|ORG|PIVA|PROVINCE|STREET|TARGA|TELEPHONENUM|TIME|URL|ZIPCODE)_[1-9][0-9]{0,8}\]$
           additionalProperties:
@@ -11564,6 +11861,22 @@ components:
           description: Turn id `cmpl_<ulid>` of the started turn
           pattern: ^cmpl_[0-7][0-9a-hjkmnp-tv-zA-HJKMNP-TV-Z]{25}$
           example: cmpl_01j5abcdefghjkmnpqrstvwxyz
+        reasoning_effort:
+          type: string
+          enum: [default, none, minimal, low, medium, high, xhigh, max]
+          description: Echo of explicit requested override, including matching replays. Omitted when not requested.
+        context_digest:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+          description: Echo of explicitly admitted imported context receipt, including matching replay.
+        context_summary:
+          type: boolean
+          const: true
+          description: Echo of explicit standalone summary admission, including matching replay.
+        max_output_tokens:
+          type: integer
+          minimum: 1
+          description: Echo of explicit requested root output cap, including matching replay.
         attachment_ids:
           description: Ordered attachment IDs. The acceptance acknowledgment returns these IDs in the same order.
           type: array
@@ -11655,6 +11968,15 @@ components:
           description: Client output delivered to the resumed branch. 128 KiB limit enforced by the gateway.
           maxLength: 131072
           example: '{"order_id": "ord_123", "total_cents": 4900}'
+        pii_fields:
+          type: array
+          uniqueItems: true
+          maxItems: 256
+          items:
+            type: string
+            maxLength: 512
+            pattern: "^/(?:[^/~]|~[01])+(?:/(?:[^/~]|~[01])+)*$"
+          description: Select optional output paths for this pending call only. Does not disable required paths and is not retained for later calls.
         is_error:
           type: boolean
           default: false
@@ -11906,7 +12228,10 @@ components:
         features:
           type: array
           description: >-
-            Optional protocol features implemented by the server. Require `delegated_job_lifecycle` before enabling
+            Optional protocol features implemented by the server. `turn_reasoning_effort_override` advertises exact-model per-message root effort selection. `turn_max_output_tokens_override` advertises exact-model root output limits. `client_context_import_v1` and `client_context_summary_v1` advertise plain durable context import and a tool-free fresh-chat summary when signed client-tool scope and durable admission are configured. `agent_set_chat_title_permission` advertises
+            the ATP v3 primary-agent opt-out of automatic title inference and runtime title mutation, along with initial chat title support
+            in the control-plane create request.
+            Require `delegated_job_lifecycle` before enabling
             workflows that use complete delegated-job outcomes; `cross_team_delegation` alone is insufficient.
             `chat_attachment_ocr_pii` advertises protected OCR for supported attachments on `anonymize: true` turns.
             It requires chat attachments and protected OCR to be enabled, with an OCR resolver and PII service configured.
@@ -11914,6 +12239,9 @@ components:
             `chat_attachment_direct_text_pii` advertises protected direct text for canonical TXT and Markdown attachments on `anonymize: true` turns.
             It requires chat attachments and the direct-text flag to be enabled on both planes, with a direct-text resolver and PII service configured, and is off by default.
             It is independent of OCR, creates no OCR attempt or charge for TXT or Markdown, and does not add a public upload mode.
+            `protected_client_context_v1` advertises client-held certified anonymized history and chat-local dictionary recovery.
+            `tool_pii_policy_v1` advertises field-level opt-in tool anonymization, with none as default.
+            ATP v3 with native tasks may advertise local-first operations and delegations. The client_inference_relay feature is advertised when the foreground relay is enabled.
           items:
             type: string
             examples: [chat_attachment_ocr_pii]
@@ -12053,6 +12381,7 @@ components:
       - kind
       - description
       - parameters
+      - pii
       - timeout_seconds
       - created_at
       - updated_at
@@ -12095,6 +12424,8 @@ components:
                 description: Recipient email
             required:
             - to
+        pii:
+          $ref: '#/components/schemas/ToolPIIPolicy'
         timeout_seconds:
           type: integer
           default: 120
@@ -12183,6 +12514,8 @@ components:
                 description: Recipient email
             required:
             - to
+        pii:
+          $ref: '#/components/schemas/ToolPIIPolicy'
         timeout_seconds:
           type: integer
           default: 120
@@ -12193,7 +12526,7 @@ components:
     ProjectToolUpdateRequest:
       type: object
       description: 'Payload to update a client tool in the project registry. Only `description`, `parameters` and
-        `timeout_seconds` are accepted; `name`, `kind` and `project_id` are prohibited. At least one
+        `timeout_seconds` and `pii` are accepted; `name`, `kind` and `project_id` are prohibited. At least one
         field is required.
 
         '
@@ -12205,6 +12538,8 @@ components:
         - parameters
       - required:
         - timeout_seconds
+      - required:
+        - pii
       properties:
         description:
           type:
@@ -12231,6 +12566,8 @@ components:
                 description: Recipient email
             required:
             - to
+        pii:
+          $ref: '#/components/schemas/ToolPIIPolicy'
         timeout_seconds:
           type: integer
           minimum: 1
@@ -13964,7 +14301,8 @@ components:
           - null
     ModelDefaults:
       type: object
-      description: 'Platform default model id per role, used at runtime when no model is configured.
+      description: 'Platform default model id per role, used at runtime when no model is configured. Both roles are always
+        present; a role without a configured or eligible default is null.
 
         '
       required:
@@ -13972,12 +14310,16 @@ components:
       - subagent
       properties:
         orchestrator:
-          type: string
-          description: Default model id for the orchestrator role
+          type:
+          - string
+          - 'null'
+          description: Default model id for the orchestrator role, or null if unset or filtered from the eligible defaults
           example: anthropic/claude-sonnet-4-5
         subagent:
-          type: string
-          description: Default model id for the subagent role
+          type:
+          - string
+          - 'null'
+          description: Default model id for the subagent role, or null if unset or filtered from the eligible defaults
           example: openai/gpt-5-mini
     TestImageGenerateRequest:
       type: object

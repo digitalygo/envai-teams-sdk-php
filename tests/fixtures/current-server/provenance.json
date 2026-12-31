@@ -2,14 +2,18 @@
   "repository": "digitalygo/envai-teams",
   "commit": "3d0ea93c37c311d37311a352781117978d7c27b7",
   "protocol_version": 3,
-  "operations": 150,
+  "operations": 151,
   "sources": {
     "openapi.yaml": {
       "repository_path": "packages/contracts/openapi.yaml",
       "snapshot_path": "docs/openapi.yaml",
-      "bytes": 535839,
-      "sha256": "11015f276ac49f3b2c920c4ab2436a383c550d681c28a2fb5df91c8f64242091",
-      "git_blob_sha": "7cd8ea4b1280b00bf4f99355c7538e755cff1747"
+      "bytes": 552813,
+      "sha256": "5525b6aeb888d659481446807d096fd02abc7d8fadedec86351fe7019bf02d77",
+      "git_blob_sha": "a5a5c3ccfca758628ada54213da2ad59b0cedda4",
+      "origin": "Derived 151-operation projection: original 150 operation ids, PII-related canonical operation/schema blocks, plus recoverProtectedContext. Derived Git blob, not backend blob.",
+      "canonical_source_sha256": "4c5214057eca84599df624772031ff1deb559d80c3fb9e6c02caba3e5000d077",
+      "canonical_source_git_blob_sha": "2a19158e2c1cad5bc13931d064bda4eb34618e21",
+      "canonical_source_commit": "1f1d2d0fa924d004cc5b439c5f8a3c6f782a1434"
     },
     "events.json": {
       "repository_path": "packages/contracts/events.json",
@@ -60,7 +64,7 @@
     },
     "operations.json": {
       "snapshot_path": "tests/fixtures/current-server/operations.json",
-      "sha256": "ff9d316edea344e611ce523598513eb865b2b48ce21666e8e1e9b2edd19ab9be",
+      "sha256": "75931cff325a50979f336b2cf4ec5c9f63424a4b5728f71eb2bf090034e726a8",
       "origin": "Derived operation and authentication inventory from the pinned OpenAPI snapshot."
     },
     "signatures.json": {
@@ -85,7 +89,7 @@
     }
   },
   "base_commit": "b01d0fdcad65bf068b45ac57f9bbe7cc3fbf24f5",
-  "snapshot_status": "pinned backend commit",
+  "snapshot_status": "pinned backend commit with protected-context HTTP projection",
   "shared_fixtures": {
     "failed.json": {
       "snapshot_path": "tests/fixtures/chat-attachments/failed.json",

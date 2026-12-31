@@ -16,6 +16,7 @@ use Digitalygo\Envai\Models\Json\JsonObject;
 use Digitalygo\Envai\Streaming\Atp\AtpEventDecoder;
 use Digitalygo\Envai\Streaming\Events\AgentToolRequestEvent;
 use Digitalygo\Envai\Tests\Tools\Support\FlexibleTool;
+use Digitalygo\Envai\Tests\Tools\Support\MapClientToolFactory;
 use Digitalygo\Envai\Tests\Tools\Support\RunnerHarness;
 use Digitalygo\Envai\Tests\Tools\Support\TestKeys;
 use Digitalygo\Envai\Tests\Tools\Support\ThrowingClientToolFactory;
@@ -24,6 +25,7 @@ use Digitalygo\Envai\Tests\Tools\Support\ToolRequestFactory;
 use Digitalygo\Envai\Tools\Contracts\SafeToolMessageException;
 use Digitalygo\Envai\Tools\Contracts\ToolResult;
 use Digitalygo\Envai\Tools\Execution\ClientToolRunner;
+use Digitalygo\Envai\Tools\Execution\PiiToolOutputSender;
 use Digitalygo\Envai\Tools\Execution\RunnerOptions;
 use Digitalygo\Envai\Tools\Execution\ToolRunOutcome;
 use Digitalygo\Envai\Tools\Execution\ToolRunResult;
@@ -56,6 +58,47 @@ final class ClientToolRunnerTest extends TestCase
         $this->assertSame('{"echo":"hi"}', $submission['output']);
         $this->assertFalse($submission['isError']);
         $this->assertSame(self::CHAT_ID, $submission['chatId']);
+    }
+
+    public function test_optional_pii_selection_is_scoped_to_one_signed_invocation(): void
+    {
+        $protected = new FlexibleTool(return: ToolResult::json(['note' => 'private'], piiFields: ['/note']));
+        $plain = new FlexibleTool(return: ToolResult::json(['note' => 'plain']));
+        $harness = new RunnerHarness(
+            registry: ['echo' => FlexibleTool::class],
+            instances: [FlexibleTool::class => $protected],
+        );
+        $sender = new class implements PiiToolOutputSender
+        {
+            public array $selections = [];
+
+            public function submit(string $chatId, string $callId, string $output, bool $isError): void
+            {
+                $this->selections[$callId] = null;
+            }
+
+            public function submitWithPii(string $chatId, string $callId, string $output, bool $isError, array $piiFields): void
+            {
+                $this->selections[$callId] = $piiFields;
+            }
+        };
+        $runner = new ClientToolRunner($harness->registry, $harness->factory, $harness->verifier, $harness->store, $sender);
+        $result = $runner->handle($harness->event('call_01', 'echo', []), self::CHAT_ID);
+        $this->assertSame(ToolRunOutcome::Executed, $result->outcome);
+        $nextRunner = new ClientToolRunner($harness->registry, new MapClientToolFactory([FlexibleTool::class => $plain]), $harness->verifier, $harness->store, $sender);
+        $next = $nextRunner->handle($harness->event('call_02', 'echo', []), self::CHAT_ID);
+        $this->assertSame(ToolRunOutcome::Executed, $next->outcome);
+        $this->assertSame(['call_01' => ['/note'], 'call_02' => null], $sender->selections);
+    }
+
+    public function test_optional_selection_is_not_silently_discarded_by_legacy_sender(): void
+    {
+        $tool = new FlexibleTool(return: ToolResult::json(['note' => 'private'], piiFields: ['/note']));
+        $harness = new RunnerHarness(registry: ['echo' => FlexibleTool::class], instances: [FlexibleTool::class => $tool]);
+        $result = $harness->runner->handle($harness->event('call_01', 'echo', []), self::CHAT_ID);
+        $this->assertFalse($result->outputSubmitted);
+        $this->assertSame(ClientToolCallStatus::Ambiguous, $result->storeStatus);
+        $this->assertSame(0, $harness->sender->attempts);
     }
 
     public function test_string_result_is_submitted_as_is(): void

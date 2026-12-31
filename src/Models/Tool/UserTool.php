@@ -29,6 +29,7 @@ final readonly class UserTool implements ArrayHydratable
         public string $createdAt,
         public string $updatedAt,
         public array $extra = [],
+        public ?ToolPiiPolicy $pii = null,
     ) {}
 
     /**
@@ -51,7 +52,8 @@ final readonly class UserTool implements ArrayHydratable
             timeoutSeconds: Wire::int($data, 'timeout_seconds', $context),
             createdAt: Wire::string($data, 'created_at', $context),
             updatedAt: Wire::string($data, 'updated_at', $context),
-            extra: Wire::extra($data, ['id', 'name', 'kind', 'description', 'parameters', 'timeout_seconds', 'created_at', 'updated_at']),
+            extra: Wire::extra($data, ['id', 'name', 'kind', 'description', 'parameters', 'timeout_seconds', 'created_at', 'updated_at', 'pii']),
+            pii: array_key_exists('pii', $data) ? ToolPiiPolicy::fromArray(is_array($data['pii']) ? $data['pii'] : throw new \InvalidArgumentException('Invalid tool PII policy.')) : null,
         );
     }
 
@@ -72,6 +74,10 @@ final readonly class UserTool implements ArrayHydratable
 
         if ($this->description !== null) {
             $payload['description'] = $this->description;
+        }
+
+        if ($this->pii !== null) {
+            $payload['pii'] = $this->pii->toArray();
         }
 
         return array_merge($payload, $this->extra);

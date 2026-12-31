@@ -24,6 +24,7 @@ final readonly class UserToolUpdateRequest
         public OptionalField $description,
         public OptionalField $parameters,
         public OptionalField $timeoutSeconds,
+        public ?OptionalField $pii = null,
     ) {}
 
     public static function description(?string $description): self
@@ -75,6 +76,14 @@ final readonly class UserToolUpdateRequest
 
         if ($this->timeoutSeconds->isPresent()) {
             $payload['timeout_seconds'] = $this->timeoutSeconds->value();
+        }
+
+        if ($this->pii !== null && $this->pii->isPresent()) {
+            $policy = $this->pii->value();
+            if (! $policy instanceof ToolPiiPolicy) {
+                throw new \InvalidArgumentException('Invalid tool PII policy.');
+            }
+            $payload['pii'] = $policy->toPayload();
         }
 
         return $payload;

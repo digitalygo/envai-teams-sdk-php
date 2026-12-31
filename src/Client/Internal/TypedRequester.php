@@ -397,7 +397,7 @@ final readonly class TypedRequester
             // redirect body or another 2xx acceptance) is never parsed
             // as the payload; only the safe status is carried forward.
             if ($response->status !== $expectedStatus) {
-                throw self::exactStatusException($response->status);
+                throw self::exactStatusException($response->status, self::protectedContextErrorCode($request, $response));
             }
 
             return $response;
@@ -410,8 +410,33 @@ final readonly class TypedRequester
         return $response;
     }
 
+    /** Reads only the exact static recovery code appropriate to this HTTP route and status. */
+    private static function protectedContextErrorCode(HttpRequest $request, HttpResponse $response): ?string
+    {
+        $path = parse_url($request->uri, PHP_URL_PATH);
+        if (! is_string($path)) {
+            return null;
+        }
+        $expected = match (true) {
+            $request->method === 'GET' && preg_match('~/api/v1/atp/v3/chats/[^/]+/protected-context$~D', $path) === 1 && in_array($response->status, [409, 503], true) => 'protected_context_unavailable',
+            $request->method === 'POST' && preg_match('~/api/v1/atp/v3/chats/[^/]+/messages$~D', $path) === 1 && $response->status === 422 => 'invalid_protected_context',
+            $request->method === 'POST' && preg_match('~/api/v1/atp/v3/chats/[^/]+/messages$~D', $path) === 1 && $response->status === 409 => 'protected_context_conflict',
+            default => null,
+        };
+        if ($expected === null || $response->body === null || strlen($response->body) > 65536) {
+            return null;
+        }
+        try {
+            $decoded = json_decode($response->body, true, 16, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            return null;
+        }
+
+        return is_array($decoded) && is_array($decoded['error'] ?? null) && ($decoded['error']['code'] ?? null) === $expected ? $expected : null;
+    }
+
     /**
-     * Builds a sanitized exception from the HTTP status alone for an
+     * Builds a sanitized exception from the HTTP status and an optional static recovery code for an
      * exact-status call. The typed subclass mirrors the status-only
      * ErrorMapper mapping (and the dictionary sanitizer taxonomy, so
      * 404 stays NotFound, 410 stays a plain ApiException and 429
@@ -419,7 +444,7 @@ final readonly class TypedRequester
      * details or a previous exception. Non-error mismatches (an
      * unexpected 2xx/3xx) keep the plain sanitized ApiException.
      */
-    private static function exactStatusException(int $status): ApiException
+    private static function exactStatusException(int $status, ?string $code = null): ApiException
     {
         $message = sprintf('Envai API responded with HTTP %d.', $status);
         $type = match (true) {
@@ -432,7 +457,7 @@ final readonly class TypedRequester
             $status >= 500 => 'server_error',
             default => 'invalid_request',
         };
-        $apiError = new ApiError($type, null, $message, null, null);
+        $apiError = new ApiError($type, $code, $message, null, null);
 
         return match (true) {
             $status === 402 => new PaymentRequiredException($message, $status, $apiError),

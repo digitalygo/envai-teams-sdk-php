@@ -11,6 +11,7 @@ use Digitalygo\Envai\Definitions\Compiler\DefinitionCompilationResult;
 use Digitalygo\Envai\Definitions\Manifest\CanonicalManifestHasher;
 use Digitalygo\Envai\Definitions\Tool\ToolDefinition;
 use Digitalygo\Envai\Http\HttpResponse;
+use Digitalygo\Envai\Models\Tool\ToolPiiPolicy;
 use Digitalygo\Envai\Sync\Client\ClientRemoteWriter;
 use Digitalygo\Envai\Sync\Planner\SyncAction;
 use Digitalygo\Envai\Sync\Planner\SyncOptions;
@@ -34,6 +35,27 @@ use Digitalygo\Envai\Tests\Sync\SyncTestCase;
 final class SyncReconcilerTest extends SyncTestCase
 {
     private const C = 'production';
+
+    public function test_managed_pii_removal_clears_remote_policy_and_empty_remote_policy_is_none(): void
+    {
+        $base = $this->tool('query_db');
+        $withPolicy = new ToolDefinition($base->localKey, $base->handlerClass, $base->description, $base->parameters, $base->timeoutSeconds, new ToolPiiPolicy(output: ['/name' => 'required']));
+        $old = $this->compiled(tools: ['query_db' => $withPolicy]);
+        $desired = $this->compiled(tools: ['query_db' => $base]);
+        $store = $this->storeWithAppliedTool('query_db', $old);
+        $remote = $this->remoteTool('query_db', ['pii' => ['output' => ['/name' => 'required']]]);
+        $writer = new FakeRemoteWriter;
+        $writer->seed('tool:query_db', $remote);
+        $this->apply($desired, new FakeRemoteReader(tools: [$remote]), $writer, $store);
+        $this->assertSame('updateTool', $writer->calls[0]['method']);
+        $this->assertSame([], $writer->calls[0]['payload']['pii']);
+
+        $writer = new FakeRemoteWriter;
+        $remote = $this->remoteTool('query_db', ['pii' => ['input' => [], 'output' => []]]);
+        $store = $this->storeWithAppliedTool('query_db', $desired);
+        $this->apply($desired, new FakeRemoteReader(tools: [$remote]), $writer, $store);
+        $this->assertSame([], $writer->calls);
+    }
 
     public function test_create_runs_in_tool_agent_team_order(): void
     {

@@ -95,7 +95,7 @@ final class ContractSchema
                 $this->operations[$operation->value] = new OperationDefinition($operation, strtoupper($method), $path, $scopes, $schema, '#/paths/'.self::escape($path).'/'.$method, $guest);
             }
         }
-        if (count($this->operations) !== 150) {
+        if (count($this->operations) !== 151) {
             throw new \LogicException('Pinned operation inventory mismatch.');
         }
     }

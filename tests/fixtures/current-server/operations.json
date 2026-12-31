@@ -898,5 +898,11 @@
     "method": "POST",
     "path": "/internal/v1/billing/reservations/{reservation_id}/release",
     "authenticated": true
+  },
+  {
+    "id": "recoverProtectedContext",
+    "method": "GET",
+    "path": "/atp/v3/chats/{chat_id}/protected-context",
+    "authenticated": true
   }
 ]

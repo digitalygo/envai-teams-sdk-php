@@ -52,7 +52,7 @@ final class StrictValidationTransportTest extends TestCase
     {
         $fake = new FakeTransport;
         $strict = new StrictValidationTransport($fake, new UriResolver('https://example.test'));
-        self::assertCount(150, $strict->operationIds());
+        self::assertCount(151, $strict->operationIds());
         try {
             $strict->send(new HttpRequest('POST', 'https://example.test/api/v1/agents', body: '{}'));
             self::fail('Invalid request accepted');
@@ -205,7 +205,7 @@ final class StrictValidationTransportTest extends TestCase
                 }
             }
         }
-        self::assertSame(129, $count);
+        self::assertSame(130, $count);
     }
 
     public function test_chat_model_boundary_schema_is_enforced_by_strict_transport(): void

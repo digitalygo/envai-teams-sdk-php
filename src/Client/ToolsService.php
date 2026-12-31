@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Digitalygo\Envai\Client;
 
 use Digitalygo\Envai\Client\Internal\TypedRequester;
+use Digitalygo\Envai\Exceptions\ContractCompatibilityException;
 use Digitalygo\Envai\Http\AuthenticationMode;
 use Digitalygo\Envai\Http\Client\EnvelopeMode;
 use Digitalygo\Envai\Http\Client\RequestExecutor;
 use Digitalygo\Envai\Http\Client\UriResolver;
 use Digitalygo\Envai\Http\RetrySafety;
 use Digitalygo\Envai\Models\Common\ResourceCollection;
+use Digitalygo\Envai\Models\Tool\ToolPiiPolicy;
 use Digitalygo\Envai\Models\Tool\UserTool;
 use Digitalygo\Envai\Models\Tool\UserToolCreateRequest;
 use Digitalygo\Envai\Models\Tool\UserToolUpdateRequest;
@@ -54,6 +56,10 @@ final readonly class ToolsService
         );
 
         /** @var UserTool $result */
+        if ($request->pii !== null) {
+            self::verifyPiiPolicy($request->pii, $result);
+        }
+
         return $result;
     }
 
@@ -112,6 +118,14 @@ final readonly class ToolsService
         );
 
         /** @var UserTool $result */
+        if ($request->pii !== null && $request->pii->isPresent()) {
+            $expected = $request->pii->value();
+            if (! $expected instanceof ToolPiiPolicy) {
+                throw new \LogicException('Invalid tool PII policy.');
+            }
+            self::verifyPiiPolicy($expected, $result);
+        }
+
         return $result;
     }
 
@@ -126,5 +140,12 @@ final readonly class ToolsService
             [],
             null,
         );
+    }
+
+    private static function verifyPiiPolicy(ToolPiiPolicy $expected, UserTool $actual): void
+    {
+        if ($actual->pii === null || $actual->pii->input != $expected->input || $actual->pii->output != $expected->output) {
+            throw new ContractCompatibilityException('Registered tool did not confirm the requested PII policy.');
+        }
     }
 }

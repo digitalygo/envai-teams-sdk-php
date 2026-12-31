@@ -8,6 +8,7 @@ use Digitalygo\Envai\Client\ChatsService;
 use Digitalygo\Envai\Exceptions\ContractCompatibilityException;
 use Digitalygo\Envai\Models\Chat\ChatMessageAccepted;
 use Digitalygo\Envai\Models\Chat\ChatMessageRequest;
+use Digitalygo\Envai\Models\Chat\ProtectedContextSnapshot;
 use Digitalygo\Envai\Streaming\Atp\MessageSender;
 
 /**
@@ -20,6 +21,7 @@ final readonly class ChatsMessageSender implements MessageSender
     /**
      * @param  list<string>  $attachmentIds
      * @param  array<string, string>|null  $dictionary
+     * @param  array<string, array{input?: list<string>, output?: list<string>}>|null  $toolPiiFields
      */
     public function __construct(
         private readonly ChatsService $chats,
@@ -29,11 +31,14 @@ final readonly class ChatsMessageSender implements MessageSender
         private ?string $model = null,
         private ?bool $anonymize = null,
         #[\SensitiveParameter] private ?array $dictionary = null,
+        #[\SensitiveParameter] private ?ProtectedContextSnapshot $protectedContext = null,
+        private ?array $toolPiiFields = null,
+        private ?int $resumeAfterSeq = null,
     ) {}
 
     public function send(string $chatId, string $message): ChatMessageAccepted
     {
-        $accepted = $this->chats->sendMessage($chatId, new ChatMessageRequest($message, $this->attachmentIds, $this->strictModel, $this->model, $this->anonymize, $this->dictionary), $this->idempotencyKey);
+        $accepted = $this->chats->sendMessage($chatId, new ChatMessageRequest($message, $this->attachmentIds, $this->strictModel, $this->model, $this->anonymize, $this->dictionary, $this->protectedContext, $this->toolPiiFields, $this->resumeAfterSeq), $this->idempotencyKey);
 
         // This helper drives automatic streaming/wait: when the caller
         // itself chose anonymize=true, the typed acknowledgment must

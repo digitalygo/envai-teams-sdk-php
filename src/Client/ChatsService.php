@@ -52,6 +52,7 @@ use Digitalygo\Envai\Models\Chat\IndependentJobReceipt;
 use Digitalygo\Envai\Models\Chat\IndependentJobRequest;
 use Digitalygo\Envai\Models\Chat\PhaseClassificationRequest;
 use Digitalygo\Envai\Models\Chat\PhaseClassificationResult;
+use Digitalygo\Envai\Models\Chat\ProtectedContextSnapshot;
 use Digitalygo\Envai\Models\Chat\RestoreChatAccepted;
 use Digitalygo\Envai\Models\Chat\RestoreChatRequest;
 use Digitalygo\Envai\Models\Chat\SteerRequest;
@@ -159,10 +160,11 @@ final readonly class ChatsService
      * advertised protected attachment resolver. The advertisement is read
      * once, so every feature is checked against the same answer.
      */
-    private function requireProtectedAttachmentTurn(): void
+    /** @param list<string> $additionalFeatures */
+    private function requireProtectedAttachmentTurn(array $additionalFeatures = []): void
     {
         $capabilities = $this->advertisedCapabilities();
-        foreach (['pii_anonymization', 'chat_attachments'] as $feature) {
+        foreach (['pii_anonymization', 'chat_attachments', ...$additionalFeatures] as $feature) {
             if ($this->contractVersion !== 3 || ! $capabilities->supports($feature)) {
                 throw new UnsupportedCapabilityException('Server does not advertise '.$feature.'.');
             }
@@ -268,13 +270,26 @@ final readonly class ChatsService
     }
 
     /**
-     * @return array{status: int, kind: string, retry_after_seconds: ?float}
+     * @return array{status: int, kind: string, retry_after_seconds: ?float, code: ?string}
      */
-    private static function describeDictionaryError(EnvaiException $exception): array
+    private static function describeDictionaryError(EnvaiException $exception, bool $isContext = false, bool $isSend = false): array
     {
         $diagnostic = NegotiationErrorSanitizer::describe($exception);
         if ($exception instanceof UnsupportedCapabilityException) {
             $diagnostic['kind'] = 'unsupported_capability';
+        }
+
+        $diagnostic['code'] = null;
+        if ($isContext && $exception instanceof ApiException) {
+            $expected = match (true) {
+                ! $isSend && in_array($exception->httpStatus, [409, 503], true) => 'protected_context_unavailable',
+                $isSend && $exception->httpStatus === 422 => 'invalid_protected_context',
+                $isSend && $exception->httpStatus === 409 => 'protected_context_conflict',
+                default => null,
+            };
+            if ($exception->apiError?->code === $expected) {
+                $diagnostic['code'] = $expected;
+            }
         }
 
         return $diagnostic;
@@ -288,7 +303,7 @@ final readonly class ChatsService
      * message; transport, capability and contract failures keep their class
      * with a fixed message and no previous chain.
      *
-     * @param  array{status: int, kind: string, retry_after_seconds: ?float}  $diagnostic
+     * @param  array{status: int, kind: string, retry_after_seconds: ?float, code: ?string}  $diagnostic
      */
     private static function raiseDictionaryError(array $diagnostic, bool $isSend = false): never
     {
@@ -305,8 +320,7 @@ final readonly class ChatsService
             // channel for server text, so the code, message, details and
             // previous chain of the untrusted envelope never reach the
             // caller. Only a code the SDK itself declares statically may
-            // ever be surfaced here, and no pinned contract case requires
-            // one on this path.
+            // ever be surfaced here, only for the matching context operation/status.
             $type = match (true) {
                 $status === 401 => 'unauthenticated',
                 $status === 403 => 'access_denied',
@@ -317,7 +331,7 @@ final readonly class ChatsService
                 $status >= 500 => 'server_error',
                 default => 'invalid_request',
             };
-            $apiError = new ApiError($type, null, $message, null, null);
+            $apiError = new ApiError($type, $diagnostic['code'], $message, null, null);
             $retryAfter = $diagnostic['retry_after_seconds'];
 
             throw match (true) {
@@ -715,9 +729,46 @@ final readonly class ChatsService
      * and codec errors normalize to a fixed diagnostic without values
      * or a previous chain.
      */
+    public function getProtectedContext(string $chatId, string $turnId): ProtectedContextSnapshot
+    {
+        if ($chatId === '' || $turnId === '') {
+            throw new \InvalidArgumentException('Protected context requires chat and turn identity.');
+        }
+        $diagnostic = null;
+        try {
+            $this->requireCapability('protected_client_context_v1');
+            $payload = $this->requests->payload(
+                'GET', $this->requests->resolve('/atp/v3/chats/{chat_id}/protected-context', ['chat_id' => $chatId]),
+                ['turn_id' => $turnId], null, expectedStatus: 200, objectFields: ['dictionary'],
+            );
+        } catch (EnvaiException $exception) {
+            $diagnostic = self::describeDictionaryError($exception, isContext: true);
+        }
+        if ($diagnostic !== null) {
+            self::raiseDictionaryError($diagnostic);
+        }
+        try {
+            $snapshot = ProtectedContextSnapshot::fromArray($payload);
+            if ($snapshot->context->turnId !== $turnId) {
+                throw new \InvalidArgumentException('Protected context identity mismatch.');
+            }
+        } catch (\InvalidArgumentException) {
+            throw new ContractCompatibilityException('Protected context response is malformed or mismatched.');
+        }
+
+        return $snapshot;
+    }
+
     public function sendMessage(string $chatId, ChatMessageRequest $request, ?string $idempotencyKey = null): ChatMessageAccepted
     {
+        if (($request->protectedContext !== null || $request->resumeAfterSeq !== null || ($request->toolPiiFields !== null && $request->toolPiiFields !== [])) && ($idempotencyKey === null || $idempotencyKey === '')) {
+            throw new \InvalidArgumentException('Protected context requires an idempotency key.');
+        }
         $optIn = $request->anonymize === true;
+        $additionalFeatures = ($request->protectedContext !== null || $request->resumeAfterSeq !== null) ? ['protected_client_context_v1'] : [];
+        if ($request->toolPiiFields !== null) {
+            $additionalFeatures[] = 'tool_pii_policy_v1';
+        }
         $diagnostic = null;
         if ($optIn) {
             try {
@@ -726,9 +777,9 @@ final readonly class ChatsService
                     // the attachment surface and any one protected attachment
                     // resolver, all on the same advertisement; the pinned
                     // gateway advertises a resolver only when it is configured.
-                    $this->requireProtectedAttachmentTurn();
+                    $this->requireProtectedAttachmentTurn($additionalFeatures);
                 } else {
-                    $this->requireCapability('pii_anonymization');
+                    $this->requireCapabilities(['pii_anonymization', ...$additionalFeatures]);
                 }
             } catch (UnsupportedCapabilityException $exception) {
                 // The advertisement decided it: a static diagnostic of the
@@ -771,10 +822,10 @@ final readonly class ChatsService
             }
             throw $exception;
         } catch (EnvaiException $exception) {
-            if ($request->dictionary === null || $request->dictionary === []) {
+            if ($request->protectedContext === null && ($request->dictionary === null || $request->dictionary === [])) {
                 throw $exception;
             }
-            $diagnostic = self::describeDictionaryError($exception);
+            $diagnostic = self::describeDictionaryError($exception, isContext: $request->protectedContext !== null, isSend: true);
         }
         if ($diagnostic !== null) {
             self::raiseDictionaryError($diagnostic, isSend: true);
@@ -877,6 +928,9 @@ final readonly class ChatsService
      */
     public function resolveToolOutput(string $chatId, ToolOutputRequest $request): void
     {
+        if ($request->piiFields !== null) {
+            $this->requireCapability('tool_pii_policy_v1');
+        }
         $this->requests->noContent(
             'POST',
             $this->requests->resolve('/atp/v3/chats/{chat_id}/tool-output', ['chat_id' => $chatId]),

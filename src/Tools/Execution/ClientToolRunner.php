@@ -542,7 +542,7 @@ final readonly class ClientToolRunner
             return new ToolRunResult($verified->callId, self::runOutcome(ToolRunOutcome::OutputTooLarge, $delivery), $delivery['outputSubmitted'], $delivery['storeStatus'], $delivery['error']);
         }
 
-        $delivery = $this->deliver($identity, $identity->chatId, $verified->callId, $output, $isError);
+        $delivery = $this->deliver($identity, $identity->chatId, $verified->callId, $output, $isError, $result instanceof ToolResult ? $result->piiFields : null);
 
         return new ToolRunResult($verified->callId, self::runOutcome(ToolRunOutcome::Executed, $delivery), $delivery['outputSubmitted'], $delivery['storeStatus'], $delivery['error']);
     }
@@ -578,14 +578,22 @@ final readonly class ClientToolRunner
      * - any other ApiException or transport failure: the call is marked
      *   ambiguous, the exception is recorded and no retry is attempted.
      *
+     * @param  list<string>|null  $piiFields
      * @return array{outputSubmitted: bool, storeStatus: ClientToolCallStatus, error: ?string}
      */
-    private function deliver(ToolCallIdentity $identity, string $chatId, string $callId, string $output, bool $isError): array
+    private function deliver(ToolCallIdentity $identity, string $chatId, string $callId, string $output, bool $isError, ?array $piiFields = null): array
     {
         $this->callStore->markSubmitted($identity);
 
         try {
-            $this->sender->submit($chatId, $callId, $output, $isError);
+            if ($piiFields !== null) {
+                if (! $this->sender instanceof PiiToolOutputSender) {
+                    throw new \LogicException('The tool output sender does not support PII selections.');
+                }
+                $this->sender->submitWithPii($chatId, $callId, $output, $isError, $piiFields);
+            } else {
+                $this->sender->submit($chatId, $callId, $output, $isError);
+            }
         } catch (TransportException $exception) {
             $this->logger?->error('Client tool output delivery failed on the transport; the call is marked ambiguous and no retry is attempted.', [
                 'call_id' => $callId,

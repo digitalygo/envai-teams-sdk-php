@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Digitalygo\Envai\Definitions\Tool;
 
 use Digitalygo\Envai\Models\Json\JsonObject;
+use Digitalygo\Envai\Models\Tool\ToolPiiPolicy;
 use Digitalygo\Envai\Tools\Contracts\ClientTool;
 
 /**
@@ -24,6 +25,7 @@ final readonly class ToolDefinition
         public string $description,
         public JsonObject $parameters,
         public int $timeoutSeconds,
+        public ?ToolPiiPolicy $pii = null,
     ) {}
 
     /**
@@ -39,6 +41,6 @@ final readonly class ToolDefinition
             'description' => $this->description,
             'parameters' => $this->parameters->toArray(),
             'timeout_seconds' => $this->timeoutSeconds,
-        ];
+        ] + ($this->pii === null ? [] : ['pii' => $this->pii->toPayload()]);
     }
 }

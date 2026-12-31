@@ -277,10 +277,14 @@ final class SyncReconciler
         $desired = $op->desiredPayload ?? [];
 
         $previous = $this->mutationIntent($connection, $op);
+        $toolDesired = $desired;
+        if ($op->type === ResourceType::Tool && ! array_key_exists('pii', $toolDesired) && (array_key_exists('pii', $op->lastAppliedPayload ?? []) || array_key_exists('pii', $op->remotePayload ?? []))) {
+            $toolDesired['pii'] = [];
+        }
 
         try {
             $result = match ($op->type) {
-                ResourceType::Tool => $this->writer->updateTool($op->remoteName ?? $op->localKey, $desired),
+                ResourceType::Tool => $this->writer->updateTool($op->remoteName ?? $op->localKey, $toolDesired),
                 ResourceType::Agent => $this->writer->updateAgent($op->remoteId ?? '', $desired),
                 ResourceType::Team => $this->writer->updateTeam($op->remoteId ?? '', $this->rewriteTeamPayload($desired, $agentIds)),
             };
@@ -340,10 +344,14 @@ final class SyncReconciler
         }
 
         $previous = $this->mutationIntent($connection, $op);
+        $toolDesired = $desired;
+        if ($op->type === ResourceType::Tool && ! array_key_exists('pii', $toolDesired) && (array_key_exists('pii', $op->lastAppliedPayload ?? []) || array_key_exists('pii', $op->remotePayload ?? []))) {
+            $toolDesired['pii'] = [];
+        }
 
         try {
             $result = match ($op->type) {
-                ResourceType::Tool => $this->writer->updateTool($remoteName, $desired),
+                ResourceType::Tool => $this->writer->updateTool($remoteName, $toolDesired),
                 ResourceType::Agent => $this->writer->updateAgent($remoteId ?? '', $desired),
                 ResourceType::Team => $this->writer->updateTeam($remoteId ?? '', $this->rewriteTeamPayload($desired, $agentIds)),
             };
